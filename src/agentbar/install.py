@@ -1,4 +1,5 @@
-"""Install/uninstall Claude Code hooks and the launchd agent."""
+"""Install/uninstall the harness integrations (Claude Code hooks, the OpenCode plugin)
+and the launchd agent."""
 
 from __future__ import annotations
 
@@ -10,10 +11,16 @@ import shutil
 import subprocess
 import sys
 import time
+from importlib import resources
 from pathlib import Path
 
 MARKER = "agentbar-hook"
 CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
+# OpenCode loads every .ts file in its global plugins directory.
+OPENCODE_PLUGINS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode" / "plugins"
+OPENCODE_PLUGIN_FILE = "agentbar.ts"
+OPENCODE_MARKER = "agentbar-opencode-plugin"
+HARNESSES = ("claude", "opencode")
 LAUNCHD_LABEL = "com.agentbar.daemon"
 LAUNCHD_PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
 LOG_PATH = Path.home() / "Library" / "Logs" / "agentbar.log"
@@ -100,6 +107,43 @@ def uninstall_hooks(settings_path: Path = CLAUDE_SETTINGS) -> Path | None:
     if not settings_path.exists():
         return None
     return _rewrite(settings_path, remove_hooks)
+
+
+def detect_harnesses() -> list[str]:
+    """The harnesses installed here: Claude Code if ~/.claude exists, OpenCode if its
+    command is on PATH or its config directory exists."""
+    found = []
+    if CLAUDE_SETTINGS.parent.exists():
+        found.append("claude")
+    if shutil.which("opencode") or OPENCODE_PLUGINS.parent.exists():
+        found.append("opencode")
+    return found
+
+
+def opencode_plugin_source() -> str:
+    return resources.files("agentbar").joinpath("opencode_plugin.ts").read_text()
+
+
+def install_opencode_plugin(plugins_dir: Path = OPENCODE_PLUGINS) -> Path:
+    """Write the plugin into OpenCode's global plugins directory (replacing an older
+    copy of ours). OpenCode picks it up without a restart."""
+    target = plugins_dir / OPENCODE_PLUGIN_FILE
+    if target.exists() and OPENCODE_MARKER not in target.read_text(errors="replace"):
+        raise SystemExit(f"{target} exists and isn't agentbar's plugin; move it away first")
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(opencode_plugin_source())
+    os.replace(tmp, target)
+    return target
+
+
+def uninstall_opencode_plugin(plugins_dir: Path = OPENCODE_PLUGINS) -> Path | None:
+    """Remove our plugin file; returns its path if there was one."""
+    target = plugins_dir / OPENCODE_PLUGIN_FILE
+    if not target.exists() or OPENCODE_MARKER not in target.read_text(errors="replace"):
+        return None
+    target.unlink()
+    return target
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:

@@ -138,7 +138,7 @@ def tokens_notch(total: int) -> str:
 
 
 def tokens_output(total: int, width: int) -> str:
-    """The built-in tokens plugin: today's Claude Code tokens, all sessions together."""
+    """The built-in tokens plugin: today's Claude Code and OpenCode tokens, all sessions together."""
     return json.dumps({"elements": [{"type": "text", "x": 0, "y": 3, "text": compact(total), "color": CLOCK_COLOR}]})
 
 

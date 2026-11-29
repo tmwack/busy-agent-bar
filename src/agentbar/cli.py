@@ -182,8 +182,16 @@ def _status(_: argparse.Namespace) -> int:
 
 
 def _install(args: argparse.Namespace) -> int:
-    backup = install.install_hooks(args.settings)
-    print(f"hooks installed in {args.settings}" + (f" (backup: {backup})" if backup else ""))
+    harnesses = args.harness or install.detect_harnesses()
+    if not harnesses:
+        print("found neither Claude Code (~/.claude) nor OpenCode; pass --harness claude|opencode", file=sys.stderr)
+        return 1
+    if "claude" in harnesses:
+        backup = install.install_hooks(args.settings)
+        print(f"Claude Code hooks installed in {args.settings}" + (f" (backup: {backup})" if backup else ""))
+    if "opencode" in harnesses:
+        target = install.install_opencode_plugin(args.opencode_plugins)
+        print(f"OpenCode plugin installed at {target}")
     if not args.no_agent:
         install.install_agent()
         print(f"launchd agent loaded ({install.LAUNCHD_LABEL}); log: {install.LOG_PATH}")
@@ -191,8 +199,13 @@ def _install(args: argparse.Namespace) -> int:
 
 
 def _uninstall(args: argparse.Namespace) -> int:
-    backup = install.uninstall_hooks(args.settings)
-    print(f"hooks removed from {args.settings}" + (f" (backup: {backup})" if backup else ""))
+    harnesses = args.harness or list(install.HARNESSES)
+    if "claude" in harnesses:
+        backup = install.uninstall_hooks(args.settings)
+        print(f"Claude Code hooks removed from {args.settings}" + (f" (backup: {backup})" if backup else ""))
+    if "opencode" in harnesses:
+        removed = install.uninstall_opencode_plugin(args.opencode_plugins)
+        print(f"OpenCode plugin removed from {removed}" if removed else "no OpenCode plugin to remove")
     if not args.no_agent:
         install.uninstall_agent()
         print("launchd agent removed")
@@ -232,13 +245,20 @@ def main(argv: list[str] | None = None) -> int:
     play.add_argument("--loop", action="store_true", help="repeat until Ctrl-C")
     play.set_defaults(fn=_demo)
 
-    for name, fn, text in (
-        ("install", _install, "add Claude Code hooks and the launchd agent"),
-        ("uninstall", _uninstall, "remove Claude Code hooks and the launchd agent"),
+    for name, fn, text, which in (
+        ("install", _install, "add the harness integrations and the launchd agent", "default: those found here"),
+        ("uninstall", _uninstall, "remove the harness integrations and the launchd agent", "default: both"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument("--settings", type=Path, default=install.CLAUDE_SETTINGS)
-        p.add_argument("--no-agent", action="store_true", help="hooks only; skip launchd")
+        p.add_argument(
+            "--harness",
+            action="append",
+            choices=install.HARNESSES,
+            help=f"Claude Code hooks or the OpenCode plugin (repeatable; {which})",
+        )
+        p.add_argument("--settings", type=Path, default=install.CLAUDE_SETTINGS, help="Claude Code settings file")
+        p.add_argument("--opencode-plugins", type=Path, default=install.OPENCODE_PLUGINS, help="OpenCode plugins dir")
+        p.add_argument("--no-agent", action="store_true", help="integrations only; skip launchd")
         p.set_defaults(fn=fn)
 
     args = parser.parse_args(argv)
