@@ -1,18 +1,26 @@
-"""Today's Claude Code token usage, read from its session transcripts.
+"""Today's token usage, for the built-in `tokens` plugin.
 
-Claude Code writes one JSONL transcript per session under ~/.claude/projects, with
-subagents' transcripts in nested subagents/ folders. Each assistant message records its
-token usage. One API response is split over several entries that repeat the same usage,
-and resumed or forked sessions copy earlier messages, so each message is counted once,
-by its message id.
+Claude Code: read from its session transcripts. It writes one JSONL transcript per
+session under ~/.claude/projects, with subagents' transcripts in nested subagents/
+folders. Each assistant message records its token usage. One API response is split over
+several entries that repeat the same usage, and resumed or forked sessions copy earlier
+messages, so each message is counted once, by its message id.
+
+OpenCode: counted as it happens. The agentbar OpenCode plugin sends each model step's
+tokens (session.step.ended, compactions included) as a `usage` message; the daemon adds
+them up per day and keeps the total in the state dir, so it survives a daemon restart.
+Steps that ran while the daemon was down aren't counted.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
+
+from .paths import state_dir
 
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
 # Everything a message used: fresh input, output, and prompt-cache writes and reads.
@@ -79,3 +87,39 @@ class TokenCounter:
             return
         self._seen.add(message_id)
         self.total += sum(n for field in TOKEN_FIELDS if isinstance(n := usage.get(field), int))
+
+
+class OpenCodeTokens:
+    """Today's OpenCode tokens, added up from the plugin's usage messages and kept on disk."""
+
+    def __init__(self, path: Path | None = None, today: Callable[[], date] = date.today) -> None:
+        self.path = path or state_dir() / "opencode-tokens.json"
+        self._today = today
+        self._day: date | None = None
+        self._total = 0
+        try:
+            saved = json.loads(self.path.read_text())
+            self._day, self._total = date.fromisoformat(saved["day"]), int(saved["total"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def add(self, tokens: int, ts: float) -> None:
+        day = datetime.fromtimestamp(ts).date()
+        if day != self._today():
+            return  # a late message from another day
+        if day != self._day:
+            self._day, self._total = day, 0
+        self._total += tokens
+        self._save()
+
+    def today(self) -> int:
+        return self._total if self._day == self._today() else 0
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps({"day": self._day.isoformat(), "total": self._total}) + "\n")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass  # the count still works in memory

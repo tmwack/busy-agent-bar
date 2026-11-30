@@ -5,7 +5,7 @@ import time
 import pytest
 
 from agentbar.config import Config, LayoutConfig, PluginConfig
-from agentbar.daemon import FRAME_SLACK_S, Daemon, next_boundary
+from agentbar.daemon import FRAME_SLACK_S, Daemon, RecentIds, next_boundary
 from agentbar.model import AgentEvent, AgentState, EventKind
 
 
@@ -134,3 +134,49 @@ class Writer:
 
     def close(self):
         pass
+
+
+def test_recent_ids_drop_repeats_and_forget_the_oldest():
+    recent = RecentIds(size=2)
+    assert not recent.seen("a")
+    assert recent.seen("a")
+    assert not recent.seen(None) and not recent.seen(None)  # no id: never a repeat
+    assert not recent.seen("b")
+    assert not recent.seen("c")
+    assert not recent.seen("a")  # forgotten after two newer ids
+
+
+def handle(d, msg):
+    asyncio.run(d._handle(Reader(json.dumps(msg).encode() + b"\n"), Writer()))
+
+
+def test_opencode_messages_apply_once_per_event_id():
+    d = Daemon(Config(), [FakeHead("busybar")])
+    now = time.time()
+    used = {"v": 1, "type": "usage", "source": "opencode", "ts": now, "event_id": "evt_1", "tokens": 100}
+    handle(d, used)
+    handle(d, used)  # the same event from a second plugin instance
+    handle(d, {**used, "event_id": "evt_2", "tokens": 5})
+    assert d.opencode_tokens.today() == 105
+    payload = {"event": "session.execution.started", "session_id": "ses_1", "cwd": "/w/p"}
+    handle(d, {"v": 1, "type": "event", "source": "opencode", "ts": now, "event_id": "evt_3", "payload": payload})
+    [s] = d.registry.sessions()
+    assert (s.source, s.state, s.cwd, s.pid) == ("opencode", AgentState.WORKING, "/w/p", None)
+
+
+def test_tokens_builtin_adds_opencode_tokens_for_the_bar_and_the_notch(tmp_path, monkeypatch):
+    from agentbar import plugin, usage
+
+    monkeypatch.setattr(usage, "PROJECTS_DIR", tmp_path)  # no Claude Code transcripts
+    d = Daemon(Config(plugin=PluginConfig(builtin="tokens")), [FakeHead("notch")])
+    d.opencode_tokens.add(5_800_000, time.time())
+
+    async def go():
+        task = asyncio.ensure_future(d._run_plugin())
+        await asyncio.sleep(0.2)
+        d.stop()
+        await task
+
+    asyncio.run(go())
+    assert [e["text"] for e in d._plugin_elements.values()] == ["5.8M"]
+    assert d._plugin_notch == plugin.tokens_notch(5_800_000)

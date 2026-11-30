@@ -86,7 +86,7 @@ BUILTIN_PLUGINS = ("clock", "tokens")
 @dataclass
 class PluginConfig:
     enabled: bool = True  # false: no plugin, and the bar's home screen shows when no session has a tile
-    builtin: str = "tokens"  # "tokens" (today's Claude Code tokens), or "clock"
+    builtin: str = "tokens"  # "tokens" (today's Claude Code and OpenCode tokens), or "clock"
     command: str | None = None  # replaces the built-in; run with /bin/sh -c, use absolute paths
     interval_s: float = 30.0
     timeout_s: float = 5.0

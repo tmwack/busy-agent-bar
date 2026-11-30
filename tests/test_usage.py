@@ -2,7 +2,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
-from agentbar.usage import TokenCounter
+from agentbar.usage import OpenCodeTokens, TokenCounter
 
 TODAY = date(2026, 11, 23)
 
@@ -94,3 +94,38 @@ def test_replaced_file_is_reread_without_double_counting(tmp_path):
     write(path, assistant("m1"))  # a new, shorter file
     write(path, assistant("m3"))
     assert c.update() == 3 * 1115
+
+
+def noon(day):
+    return datetime(day.year, day.month, day.day, 12).timestamp()
+
+
+def test_opencode_tokens_add_up_and_survive_a_restart(tmp_path):
+    path = tmp_path / "state" / "opencode-tokens.json"
+    c = OpenCodeTokens(path, today=lambda: TODAY)
+    assert c.today() == 0
+    c.add(100, noon(TODAY))
+    c.add(23, noon(TODAY))
+    assert c.today() == 123
+    assert OpenCodeTokens(path, today=lambda: TODAY).today() == 123
+
+
+def test_opencode_tokens_start_over_each_day(tmp_path):
+    days = [TODAY]
+    path = tmp_path / "opencode-tokens.json"
+    c = OpenCodeTokens(path, today=lambda: days[0])
+    c.add(100, noon(TODAY))
+    days[0] = TODAY + timedelta(days=1)
+    assert c.today() == 0
+    assert OpenCodeTokens(path, today=lambda: days[0]).today() == 0
+    c.add(100, noon(TODAY))  # a late message from yesterday
+    c.add(7, noon(days[0]))
+    assert c.today() == 7
+
+
+def test_opencode_tokens_ignore_a_bad_state_file(tmp_path):
+    path = tmp_path / "opencode-tokens.json"
+    path.write_text("not json")
+    c = OpenCodeTokens(path, today=lambda: TODAY)
+    c.add(5, noon(TODAY))
+    assert c.today() == 5

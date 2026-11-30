@@ -11,6 +11,7 @@ import os
 import signal
 import socket
 import time
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
@@ -43,6 +44,26 @@ FRAME_SLACK_S = 0.01  # wake just after a frame boundary, never just before it
 PLUGIN_TEXT_WIDTH = 16
 
 
+class RecentIds:
+    """Event ids seen lately. OpenCode may load the plugin in more than one location,
+    and each instance can forward the same server event; the daemon applies it once."""
+
+    def __init__(self, size: int = 4096) -> None:
+        self.size = size
+        self._ids: OrderedDict[str, None] = OrderedDict()
+
+    def seen(self, event_id: object) -> bool:
+        """True if event_id came before; records it otherwise. Messages without an id never repeat."""
+        if not isinstance(event_id, str) or not event_id:
+            return False
+        if event_id in self._ids:
+            return True
+        self._ids[event_id] = None
+        if len(self._ids) > self.size:
+            self._ids.popitem(last=False)
+        return False
+
+
 def next_boundary(mono: float, period: float) -> float:
     """Seconds until just after the next multiple of period on the monotonic clock."""
     return (int(mono / period) + 1) * period - mono + FRAME_SLACK_S
@@ -62,6 +83,8 @@ class Daemon:
         self._plugin_elements: dict[str, dict] = {}  # the plugin area's latest drawing
         self.plugin_status: dict | None = None
         self._plugin_notch: str | None = None  # the plugin's text for the notch's left ear, if it has one
+        self.opencode_tokens = usage.OpenCodeTokens()
+        self._recent = RecentIds()
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
 
@@ -124,8 +147,8 @@ class Daemon:
                 if cfg.command:
                     output = await self._plugin_output(cfg.command, cfg.timeout_s)
                 elif tokens is not None:
-                    # A thread: the first read of the day walks every transcript.
-                    total = await asyncio.to_thread(tokens.update)
+                    # A thread: the first read of the day walks every Claude Code transcript.
+                    total = await asyncio.to_thread(tokens.update) + self.opencode_tokens.today()
                     output = plugin.tokens_output(total, width)
                     notch_text = plugin.tokens_notch(total)
                 else:
@@ -268,6 +291,11 @@ class Daemon:
                 writer.write(json.dumps(reply).encode() + b"\n")
                 await writer.drain()
                 return
+            if self._recent.seen(msg.get("event_id")):
+                return
+            if msg.get("type") == "usage":
+                self._count_usage(msg)
+                return
             ev = adapters.normalize(
                 str(msg.get("source", "")),
                 msg.get("payload") or {},
@@ -280,6 +308,12 @@ class Daemon:
             log.debug("dropped message: %s", exc)
         finally:
             writer.close()
+
+    def _count_usage(self, msg: dict) -> None:
+        """A model step's tokens, from the OpenCode plugin."""
+        tokens = msg.get("tokens")
+        if isinstance(tokens, (int, float)) and not isinstance(tokens, bool) and tokens > 0:
+            self.opencode_tokens.add(int(tokens), float(msg.get("ts") or time.time()))
 
     async def _render_loop(self) -> None:
         timing = self.cfg.timing

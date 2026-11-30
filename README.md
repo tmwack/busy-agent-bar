@@ -1,14 +1,14 @@
 # agentbar
 
-Shows coding-agent session state on a BUSY Bar, in the macOS menubar, beside the
-MacBook notch, or any mix of those. v1 ships a Claude Code adapter; the core is
-harness-agnostic.
+Shows coding-agent session state for [Claude Code](https://code.claude.com) and
+[OpenCode](https://opencode.ai) sessions, side by side: on a BUSY Bar, in the macOS
+menubar, beside the MacBook notch, or any mix of those. The core is harness-agnostic.
 
 ![Demo](docs/demo.gif)
 
 ## Features
 
-- **One tile per Claude Code session**, up to three, on the bar's front display.
+- **One tile per Claude Code or OpenCode session**, up to three, on the bar's front display.
   The rest of the display stays free for other apps.
 - **Four states at a glance**, told apart by colour and motion, not colour
   alone:
@@ -19,8 +19,8 @@ harness-agnostic.
 - **Subagents** each get a small square on their session's tile. It spins
   while the agent works, blinks amber when the agent needs you, and pulses
   once when the agent finishes.
-- **Readable labels:** the initials of the session name (`claude --name` or
-  `/rename`), or of the project folder.
+- **Readable labels:** the initials of the session name (Claude Code's
+  `claude --name` or `/rename`), or of the project folder (always, for OpenCode).
 - **Only sessions you're using:** a session appears after its first prompt.
   Claude Code's spare background processes stay off the bar.
 - **Steps aside for the BUSY timer** and comes back when it ends.
@@ -29,40 +29,135 @@ harness-agnostic.
   and its subagents. See [Menubar](#menubar).
 - **Notch mode:** the glyphs in a black "ear" that makes the MacBook notch look
   wider. See [Notch](#notch).
-- **Hands-off:** runs as a launchd agent and adds Claude Code hooks without
-  touching your other hooks.
+- **Hands-off:** runs as a launchd agent. It adds Claude Code hooks without
+  touching your other hooks, and drops a single plugin file into OpenCode's
+  plugins folder.
 - **`agentbar demo`** shows it all off; `agentbar screen` captures what the
   bar is showing.
 
 ## Install (macOS)
 
-You need macOS, a BUSY Bar connected over USB (Wi-Fi works too, see
-[Config](#config)), [Claude Code](https://code.claude.com), and
-[uv](https://docs.astral.sh/uv/) with Python 3.11 or later. With only the
-[menubar](#menubar) or the [notch](#notch), no bar is needed.
+### What you need
+
+- macOS.
+- A BUSY Bar connected over USB. Wi-Fi works too; see [Config](#config). With only
+  the [menubar](#menubar) or the [notch](#notch), no bar is needed.
+- [Claude Code](https://code.claude.com), [OpenCode](https://opencode.ai) 2.x, or
+  both.
+- [uv](https://docs.astral.sh/uv/). It fetches Python 3.11 or later by itself, so
+  the macOS system Python (3.9) is fine. Install it with `brew install uv`.
+
+### 1. Get agentbar
 
 ```sh
-uv tool install /path/to/agentbar     # or: uv tool install --editable .
-agentbar install                      # hooks in ~/.claude/settings.json + launchd agent
-agentbar status                       # sessions the daemon is tracking
+git clone git@github.com:tmwack/busy-agent-bar.git
+cd busy-agent-bar
+uv tool install --editable .     # puts `agentbar` and `agentbar-hook` in ~/.local/bin
+uv tool update-shell             # once, if ~/.local/bin isn't on your PATH yet
 ```
 
-`install` backs up `~/.claude/settings.json` before editing it, and leaves hooks
-that aren't agentbar's untouched. Re-running it is safe. Hooks take effect in new
-Claude Code sessions.
+`--editable` runs the code straight from the clone, so a `git pull` updates it
+(see [Updating](#updating)). To pin a copy instead, run `uv tool install .`.
 
-Logs: `~/Library/Logs/agentbar.log`.
+### 2. Check the bar
 
-Remove everything: `agentbar uninstall`.
+Plug the bar in over USB, then start the daemon in the foreground for a moment:
 
-After a `git pull` that adds a dependency (the menubar and notch added PyObjC),
-reinstall the tool: `uv tool install --editable . --reinstall`.
+```sh
+agentbar run -v                  # Ctrl-C to stop
+```
 
-No menubar item? Check that `agentbar status` says `menubar: on`. macOS puts a new
-item at the left end of the status items, where a menubar overflow (`«`) or the
-notch can hide it. Hold ⌘ and drag it further right. No notch shape? `agentbar
-status` says which display it's on: it shows only on a display with a notch, and
-only while a session (or the token count) is there.
+The log should say `listening on …` and draw without errors. For Wi-Fi, set
+`host` and `token` under `[busybar]` in `~/.config/agentbar/config.toml` first.
+
+No bar, or want the menubar or notch too? Try `agentbar run --head menubar -v`
+or `--head notch -v` (repeat `--head` for several), then make it stick with
+`[output] heads` in the config. See [Menubar](#menubar) and [Notch](#notch).
+
+### 3. Install the integrations and the background agent
+
+```sh
+agentbar install
+```
+
+This sets up each harness it finds, then loads the launchd agent
+`com.agentbar.daemon`, which keeps the daemon running and starts it at login.
+Re-running it is safe.
+
+- **Claude Code** (found if `~/.claude` exists): hooks in
+  `~/.claude/settings.json`. `install` backs the file up first
+  (`settings.json.agentbar-backup-<time>`) and leaves other hooks untouched. Hooks
+  take effect in new Claude Code sessions.
+- **OpenCode** (found if `opencode` is on your PATH or `~/.config/opencode`
+  exists): the plugin file `~/.config/opencode/plugins/agentbar.ts`. OpenCode
+  loads it by itself, with no restart, for every project. Nothing else in your
+  OpenCode config changes. If a file by that name that isn't agentbar's is already
+  there, `install` stops rather than overwrite it.
+
+Choose harnesses yourself with `--harness claude` or `--harness opencode`
+(repeatable). `--no-agent` installs only the integrations, with no launchd agent.
+
+### 4. Check it works
+
+Start a session in either harness and send a prompt. A tile appears on the bar
+(or a glyph in the menubar or beside the notch), and `agentbar status` lists the
+session:
+
+```
+bar: ok
+plugin: built-in tokens  (ok, ran 12s ago)
+WORKING          3s  /Users/you/src/my-project  (opencode ses_dd68 pid=None)
+  └ WORKING      explore ses_dd679884
+```
+
+A session gets a tile only after its first prompt. OpenCode sessions show
+`pid=None`; that's expected (see
+[OpenCode state mapping](#opencode-state-mapping)). `agentbar demo` plays a
+scripted show of every state, without needing a real session.
+
+### Updating
+
+```sh
+cd busy-agent-bar && git pull
+uv tool install --editable . --reinstall   # picks up new dependencies
+agentbar install                 # refreshes the OpenCode plugin file and restarts the daemon
+```
+
+`--reinstall` matters when a pull adds a dependency (the menubar and notch added
+PyObjC); `--editable` alone doesn't install it. The OpenCode plugin is a copy, so
+re-run `agentbar install` after pulling for OpenCode to get plugin changes. To restart only the daemon (after a config edit,
+say), run `launchctl kickstart -k gui/$(id -u)/com.agentbar.daemon`.
+
+### Troubleshooting
+
+- **Logs:** `~/Library/Logs/agentbar.log` for the daemon. OpenCode logs plugin
+  loading to `~/.local/share/opencode/log/opencode.log`.
+- **`daemon not reachable`:** the launchd agent isn't running. Check it with
+  `launchctl print gui/$(id -u)/com.agentbar.daemon`, or re-run `agentbar install`.
+- **`bar: unreachable`:** check the USB cable, or `host` / `token` for Wi-Fi.
+- **`bar: yielding to BUSY`:** a BUSY timer is running. The tiles come back when
+  it ends.
+- **No OpenCode tiles:** check that `~/.config/opencode/plugins/agentbar.ts`
+  exists and that `opencode plugin list` lists `agentbar`.
+- **No menubar item:** check that `agentbar status` says `menubar: on`. macOS puts
+  a new item at the left end of the status items, where a menubar overflow (`«`)
+  or the notch can hide it. Hold ⌘ and drag it further right.
+- **No notch shape:** `agentbar status` says which display it's on. It shows only
+  on a display with a notch, and only while a session (or the token count) is
+  there.
+- **Command plugins** run under launchd's short `PATH`, so give them absolute
+  paths.
+
+### Uninstall
+
+```sh
+agentbar uninstall               # both harnesses' integrations and the launchd agent
+uv tool uninstall agentbar
+```
+
+`uninstall --harness opencode` (or `claude`) removes just one harness.
+`~/.config/agentbar/` (config) and `~/.local/state/agentbar/` (socket, OpenCode
+token count) are left behind; delete them if you like.
 
 ## Demo
 
@@ -322,7 +417,7 @@ layout. Two are built in, chosen with `builtin`:
 
 | `builtin` | Shows |
 | --- | --- |
-| `tokens` (default) | Today's Claude Code tokens, all sessions and subagents together, such as `5.8M`. It counts input, output and prompt-cache writes and reads, so it runs high. Updates every `interval_s`. With the [notch](#notch) head on, the count also shows left of the notch. |
+| `tokens` (default) | Today's Claude Code and OpenCode tokens, all sessions and subagents together, such as `5.8M`. It counts input, output (and reasoning) and prompt-cache writes and reads, so it runs high. Updates every `interval_s`. With the [notch](#notch) head on, the count also shows left of the notch. |
 | `clock` | The time in grey, and a line along the bottom that fills as the hour passes. Updates as each minute starts. |
 
 ```toml
@@ -333,7 +428,9 @@ builtin = "clock"
 `tokens` reads Claude Code's session transcripts in `~/.claude/projects`, counting
 each message once (Claude Code repeats a message's usage across several transcript
 entries, and copies messages into forked sessions). After the first pass it reads
-only what was added since.
+only what was added since. OpenCode tokens are counted as each model step finishes,
+from the agentbar OpenCode plugin, and the day's total is kept across daemon
+restarts; steps that finish while the daemon isn't running aren't counted.
 
 To show something else, give a command. agentbar runs it every `interval_s` seconds
 and draws what it prints in place of the built-in:
@@ -381,9 +478,12 @@ has something on screen, so the bar's own home screen doesn't appear. Set
 ### How it works
 
 ```
-Claude Code hooks ──> agentbar-hook ──(unix socket)──> agentbar daemon ─┬─ layout → sink ──(HTTP)──> BUSY Bar
-                      stdlib-only,                     adapter → registry  ├─ menubar snapshot ──> NSStatusItem
-                      always exit 0                    → frame             └─ the same snapshot ──> black ear by the notch
+Claude Code hooks ──> agentbar-hook ───────┐
+                      stdlib-only,         │
+                      always exit 0        ├─(unix socket)──> agentbar daemon ────┬─ layout → sink ──(HTTP)──> BUSY Bar
+OpenCode events ────> agentbar.ts plugin ──┘                  adapter → registry  ├─ menubar snapshot ──> NSStatusItem
+                      no dependencies,                        → frame             └─ the same snapshot ──> black ear by the notch
+                      never throws
 ```
 
 Each output is a head (`heads.py`). Every tick the daemon builds one frame (the
@@ -418,6 +518,27 @@ Claude Code PID (nearest non-shell ancestor, found with one `ps` call). The
 daemon drops the session when that process exits. Long-running tools therefore
 don't expire.
 
+### OpenCode state mapping
+
+See `src/agentbar/adapters/opencode.py`. In short:
+
+- `session.execution.started`, `session.tool.called` → working
+- `permission.asked`, `form.created` (the question tool) → needs input
+- `permission.replied`, `form.replied` → working again
+- `session.execution.succeeded` / `failed` / `interrupted` → done (Esc included)
+- `session.deleted` / `session.archived` → removed
+
+OpenCode runs subagents as child sessions. The plugin resolves each child to its
+root session, so a subagent shows as a square on its parent's tile, and the square
+goes when the child session's run ends.
+
+OpenCode titles every session automatically, so its tiles are always labelled by
+project folder.
+
+Liveness: OpenCode sessions live in its background service, not in one process
+each, and closing the TUI doesn't end them. A tile goes when the session is deleted
+or archived, or `session_ttl_s` (2 h) after its last event.
+
 ### Running without a bar
 
 Stop the launchd agent first, or set `AGENTBAR_SOCKET` to another path:
@@ -436,17 +557,20 @@ These are assumptions the code makes that couldn't be checked without a bar:
    a duplicate. Watch for flicker or ghosting when a tile changes state.
 2. During a BUSY session, draws fail with 409 and the tiles reappear afterwards.
 3. If `Stop` doesn't fire when you interrupt Claude with Esc, the tile stays
-   "working" until the next prompt.
+   "working" until the next prompt. (OpenCode reports interrupts.)
 
 ### Adding a harness
 
 1. Add `adapters/<name>.py` with `SOURCE` and
    `normalize(payload, ts, pid) -> AgentEvent | None`.
 2. Register it in `adapters/__init__.py`.
-3. Point the harness's hooks at `agentbar-hook <SOURCE>`. Pass
-   `--resolve-pid` on infrequent events.
-
-The forwarder sends only top-level scalar fields of the hook payload.
+3. Get the harness's events to the daemon's socket:
+   - hooks: point them at `agentbar-hook <SOURCE>`, and pass `--resolve-pid` on
+     infrequent events. The forwarder sends only top-level scalar fields of the
+     hook payload.
+   - a harness plugin: send one JSON line per connection,
+     `{"v": 1, "type": "event", "source": "<SOURCE>", "ts": …, "event_id": …, "payload": {…}}`,
+     as `opencode_plugin.ts` does. `event_id` is optional; repeats of one are dropped.
 
 ### Tests and lint
 
