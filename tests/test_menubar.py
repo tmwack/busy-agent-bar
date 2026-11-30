@@ -8,6 +8,7 @@ from agentbar.config import Config, MenubarConfig
 from agentbar.heads import Frame
 from agentbar.menubar import MenubarHead, MenuLine, labels, menu_lines, snapshot
 from agentbar.model import Agent, AgentState, Session
+from agentbar.usage import Tokens, UsageSummary
 
 S = AgentState
 
@@ -192,6 +193,84 @@ def test_head_publishes_only_changes_and_asks_for_blink_frames():
     assert head.status() == {"shown": 1}
 
 
+TODAY = UsageSummary(
+    claude_code=Tokens(input=616, output=292_877, cache_write=731_069, cache_read=50_010_027),
+    opencode=Tokens(input=2_000, output=40_000, cache_write=60_000, cache_read=3_986_254),
+)
+
+
+def test_usage_line_breaks_tokens_down_by_kind_and_harness():
+    assert menubar.usage_line(TODAY) == MenuLine(
+        "Tokens today: 55M",
+        submenu=(
+            MenuLine("Cache reads: 53M (98%)"),
+            MenuLine("Cache writes: 791k (1.4%)"),
+            MenuLine("Output: 332k (0.6%)"),
+            MenuLine("Fresh input: 2.6k (<0.1%)"),
+            None,
+            MenuLine("Claude Code: 51M"),
+            MenuLine("OpenCode: 4.0M"),
+            None,
+            MenuLine(menubar.CACHE_NOTE),
+        ),
+    )
+
+
+def test_usage_line_names_tokens_without_a_breakdown_and_skips_idle_harnesses():
+    line = menubar.usage_line(UsageSummary(opencode=Tokens(cache_read=90, other=10)))
+    assert [x.text if x else None for x in line.submenu] == [
+        "Cache reads: 90 (90%)",
+        "Cache writes: 0 (0%)",
+        "Output: 0 (0%)",
+        "Fresh input: 0 (0%)",
+        "Not broken down: 10 (10%)",
+        None,
+        "OpenCode: 100",
+        None,
+        menubar.CACHE_NOTE,
+        menubar.OTHER_NOTE,
+    ]
+    assert menubar.usage_line(UsageSummary()) == MenuLine("Tokens today: 0")  # nothing to break down
+
+
+@pytest.mark.parametrize(
+    ("n", "total", "text"), [(98, 100, "98%"), (14, 1000, "1.4%"), (1, 10**6, "<0.1%"), (0, 5, "0%")]
+)
+def test_share(n, total, text):
+    assert menubar.share(n, total) == text
+
+
+def test_usage_replaces_the_tokens_plugin_line_in_the_menu():
+    tokens = {"900": {"type": "text", "x": 0, "y": 3, "text": "55M"}}
+    plugin = {"command": "built-in tokens", "error": None}
+    snap = snapshot(frame([], plugin_elements=tokens, plugin_status=plugin, usage=TODAY), MenubarConfig())
+    assert snap.plugin is None and snap.usage == TODAY
+    assert menu_lines(snap, 0)[-1] == menubar.usage_line(TODAY)
+    # A command plugin keeps its own line; the tokens line follows it.
+    clock = {"900": {"type": "text", "x": 0, "y": 3, "text": "9:41"}}
+    snap = snapshot(
+        frame([], plugin_elements=clock, plugin_status={"command": "/bin/clock", "error": None}, usage=TODAY),
+        MenubarConfig(),
+    )
+    assert [x.text for x in menu_lines(snap, 0)[-2:]] == ["9:41", "Tokens today: 55M"]
+    # Not counted yet: no tokens line beyond the plugin's.
+    snap = snapshot(frame([], plugin_elements=tokens, plugin_status=plugin), MenubarConfig())
+    assert menu_lines(snap, 0)[-1] == MenuLine("Tokens today: 55M") and snap.usage is None
+
+
+def test_head_republishes_only_when_the_counts_change():
+    published = []
+    head = MenubarHead(Config(), published.append)
+
+    async def go():
+        await head.show(frame([], usage=TODAY))
+        await head.show(frame([], usage=UsageSummary(TODAY.claude_code, TODAY.opencode)))  # equal: not published
+        await head.show(frame([], usage=UsageSummary(TODAY.claude_code, Tokens(output=1))))
+
+    asyncio.run(go())
+    assert [p.usage.all.total for p in published] == [TODAY.all.total, TODAY.claude_code.total + 1]
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
 def test_appkit_title_and_menu():
     AppKit = pytest.importorskip("AppKit")
@@ -212,3 +291,19 @@ def test_appkit_title_and_menu():
     titles = [str(menu.itemAtIndex_(i).title()) for i in range(menu.numberOfItems())]
     assert titles[0].startswith("p   needs input") and titles[1] == "explore   working"
     assert menu.itemAtIndex_(0).image() is not None and menu.itemAtIndex_(1).indentationLevel() == 1
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
+def test_appkit_menu_has_the_usage_submenu():
+    AppKit = pytest.importorskip("AppKit")
+    from agentbar.menubar_app import MenubarApp
+
+    app = MenubarApp(MenubarConfig())
+    app._snapshot = snapshot(frame([], usage=TODAY), MenubarConfig())
+    menu = AppKit.NSMenu.alloc().init()
+    app.fill_menu(menu)
+    item = menu.itemAtIndex_(menu.numberOfItems() - 1)
+    assert str(item.title()) == "Tokens today: 55M" and item.hasSubmenu()
+    sub = item.submenu()
+    assert str(sub.itemAtIndex_(0).title()) == "Cache reads: 53M (98%)"
+    assert sub.itemAtIndex_(4).isSeparatorItem() and not sub.autoenablesItems()

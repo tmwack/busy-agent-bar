@@ -82,11 +82,20 @@ function cwdOf(location: unknown, subpath: unknown): string | undefined {
   return typeof subpath === "string" && subpath ? join(directory, subpath) : directory
 }
 
-function tokenTotal(tokens: unknown): number {
+type Kinds = { input: number; output: number; reasoning: number; cache_read: number; cache_write: number }
+
+// A step's tokens by kind (OpenCode's TokenUsage.Info), for the dropdown's breakdown.
+function tokenKinds(tokens: unknown): Kinds {
   const t = tokens as { input?: number; output?: number; reasoning?: number; cache?: { read?: number; write?: number } }
-  if (!t || typeof t !== "object") return 0
-  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
-  return n(t.input) + n(t.output) + n(t.reasoning) + n(t.cache?.read) + n(t.cache?.write)
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0)
+  if (!t || typeof t !== "object") return { input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 }
+  return {
+    input: n(t.input),
+    output: n(t.output),
+    reasoning: n(t.reasoning),
+    cache_read: n(t.cache?.read),
+    cache_write: n(t.cache?.write),
+  }
 }
 
 function sessionOf(type: string, data: Record<string, any>): string | undefined {
@@ -153,8 +162,10 @@ export default {
       const ts = typeof event.created === "number" ? event.created / 1000 : Date.now() / 1000
       const eventID = typeof event.id === "string" ? event.id : undefined
       if (USAGE_TYPES.has(type)) {
-        const tokens = tokenTotal(data.tokens)
-        if (tokens > 0) queue = queue.then(() => send({ v: 1, type: "usage", source: "opencode", ts, event_id: eventID, tokens }))
+        const kinds = tokenKinds(data.tokens)
+        const tokens = kinds.input + kinds.output + kinds.reasoning + kinds.cache_read + kinds.cache_write
+        const usage = { v: 1, type: "usage", source: "opencode", ts, event_id: eventID, tokens, kinds }
+        if (tokens > 0) queue = queue.then(() => send(usage))
         if (type.startsWith("session.compaction.")) return
       }
       const where = await resolve(sessionID)

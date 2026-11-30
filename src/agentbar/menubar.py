@@ -6,7 +6,8 @@ Snapshot beside the notch.
 The status item shows one glyph and label per session. Each state has its own glyph
 shape as well as colour, so states are told apart without colour; on the bar, motion
 does that job. Needs input also blinks. The dropdown lists every session with its state,
-age and folder, its subagents, the plugin area as text, and the bar's status.
+age and folder, its subagents, the plugin area as text, today's tokens (by kind, in a
+submenu) and the bar's status.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from .config import Config, MenubarConfig, NotchConfig, TimingConfig
 from .heads import Frame
 from .layout import initials
 from .model import AgentState, Session
+from .usage import UsageSummary, compact
 
 GLYPHS = {
     AgentState.NEEDS_INPUT: "◆",
@@ -36,6 +38,19 @@ STATE_WORDS = {
 }
 SOURCES = {"claude-code": "Claude Code", "opencode": "OpenCode"}
 PLUGIN_PREFIXES = {"built-in tokens": "Tokens today: "}
+TOKENS_PLUGIN = "built-in tokens"
+# The submenu's rows, biggest first in a typical day.
+KIND_LABELS = (
+    ("cache_read", "Cache reads"),
+    ("cache_write", "Cache writes"),
+    ("output", "Output"),
+    ("input", "Fresh input"),
+    ("other", "Not broken down"),
+)
+CACHE_NOTE = "Cache reads are the conversation so far, re-read on every turn"
+# Shown when some tokens came without a breakdown: from an OpenCode plugin installed
+# before it, until `agentbar install` refreshes the plugin (that day's earlier tokens stay).
+OTHER_NOTE = "Run agentbar install to break down OpenCode's tokens"
 
 
 @dataclass(frozen=True)
@@ -81,6 +96,7 @@ class Snapshot:
     bar: str | None = None
     demo: bool = False
     plugin_notch: str | None = None  # the plugin's short text for the notch's left ear
+    usage: UsageSummary | None = None  # today's tokens by kind; None until counted
 
 
 @dataclass(frozen=True)
@@ -101,6 +117,7 @@ class MenuLine:
     text: str
     state: AgentState | None = None  # draws the state's glyph, coloured, before the text
     indent: int = 0
+    submenu: tuple[MenuLine | None, ...] = ()  # opens to the side; None is a separator
 
 
 def labels(sessions: list[Session], n: int) -> list[str]:
@@ -215,9 +232,48 @@ def snapshot(frame: Frame, cfg: ViewConfig, home: str | None = None) -> Snapshot
         for s in every
     )
     plugin, plugin_error = plugin_line(frame.plugin_elements, frame.plugin_status)
+    if frame.usage is not None and (frame.plugin_status or {}).get("command") == TOKENS_PLUGIN:
+        plugin = None  # the usage line says the same, with the breakdown
     return Snapshot(
-        Title(items, overflow), rows, plugin, plugin_error, bar_line(frame.bar), frame.demo, frame.plugin_notch
+        Title(items, overflow),
+        rows,
+        plugin,
+        plugin_error,
+        bar_line(frame.bar),
+        frame.demo,
+        frame.plugin_notch,
+        frame.usage,
     )
+
+
+def share(n: int, total: int) -> str:
+    """n as a share of total: 98%, 1.4%, <0.1%, 0%."""
+    if not n or not total:
+        return "0%"
+    pct = 100 * n / total
+    if pct < 0.1:
+        return "<0.1%"
+    return f"{pct:.1f}%" if pct < 10 else f"{pct:.0f}%"
+
+
+def usage_line(usage: UsageSummary) -> MenuLine:
+    """Today's tokens, with a submenu that breaks them down by kind and by harness."""
+    tokens = usage.all
+    head = f"Tokens today: {compact(tokens.total)}"
+    if not tokens.total:
+        return MenuLine(head)
+    kinds = [
+        MenuLine(f"{label}: {compact(n)} ({share(n, tokens.total)})")
+        for kind, label in KIND_LABELS
+        if (n := getattr(tokens, kind)) or kind != "other"
+    ]
+    harnesses = [
+        MenuLine(f"{name}: {compact(t.total)}")
+        for name, t in (("Claude Code", usage.claude_code), ("OpenCode", usage.opencode))
+        if t.total
+    ]
+    notes = [MenuLine(CACHE_NOTE)] + ([MenuLine(OTHER_NOTE)] if tokens.other else [])
+    return MenuLine(head, submenu=(*kinds, None, *harnesses, None, *notes))
 
 
 def age(seconds: float) -> str:
@@ -245,6 +301,8 @@ def menu_lines(snap: Snapshot, now: float) -> list[MenuLine | None]:
         footer.append(MenuLine(f"⚠ Plugin failed: {snap.plugin_error}"))
     elif snap.plugin:
         footer.append(MenuLine(snap.plugin))
+    if snap.usage is not None:
+        footer.append(usage_line(snap.usage))
     if snap.bar:
         footer.append(MenuLine(snap.bar))
     return [*lines, None, *footer] if footer else lines
