@@ -131,6 +131,12 @@ def compact(n: int) -> str:
     return str(n)
 
 
+def tokens_notch(total: int) -> str:
+    """The tokens built-in's text for the notch's left ear. Giving the notch a text is
+    optional for a plugin; only this one does so far."""
+    return compact(total)
+
+
 def tokens_output(total: int, width: int) -> str:
     """The built-in tokens plugin: today's Claude Code tokens, all sessions together."""
     return json.dumps({"elements": [{"type": "text", "x": 0, "y": 3, "text": compact(total), "color": CLOCK_COLOR}]})

@@ -1,6 +1,8 @@
+import sys
+
 import pytest
 
-from agentbar.config import DEFAULT_TEXT_COLORS, load
+from agentbar.config import DEFAULT_TEXT_COLORS, check_heads, load
 from agentbar.model import AgentState
 
 
@@ -55,6 +57,45 @@ def test_bad_icons_are_rejected(tmp_path, icon, message):
     path = tmp_path / "config.toml"
     path.write_text(f'[projects."/w/p"]\nicon = """{icon}"""\n')
     with pytest.raises(ValueError, match=message):
+        load(path)
+
+
+def test_heads_default_to_the_bar(tmp_path):
+    assert load(tmp_path / "missing.toml").output.heads == ["busybar"]
+
+
+def test_heads_and_menubar_options(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[output]\nheads = ["menubar", "busybar", "menubar"]\n'
+        '[menubar]\nmax_sessions = 2\nblink = false\n[menubar.colors]\nneeds_input = "#FF8800"\n'
+    )
+    cfg = load(path)
+    assert cfg.output.heads == ["menubar", "busybar"]
+    assert (cfg.menubar.max_sessions, cfg.menubar.blink) == (2, False)
+    assert cfg.menubar.colors == {AgentState.NEEDS_INPUT: "#FF8800"}  # the rest use system colours
+
+
+@pytest.mark.parametrize(
+    ("heads", "platform", "message"),
+    [
+        ([], "darwin", "non-empty list"),
+        ("menubar", "darwin", "non-empty list"),
+        (["bar"], "darwin", "unknown head 'bar'"),
+        (["menubar"], "linux", "needs macOS"),
+    ],
+)
+def test_bad_heads_are_rejected(heads, platform, message):
+    with pytest.raises(ValueError, match=message):
+        check_heads(heads, platform)
+    assert check_heads(["busybar"], "linux") == ["busybar"]  # the bar works anywhere
+
+
+def test_menubar_needs_one_session_at_least(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("[menubar]\nmax_sessions = 0\n")
+    with pytest.raises(ValueError, match="max_sessions"):
         load(path)
 
 

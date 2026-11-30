@@ -9,6 +9,7 @@ from busylib.types import DisplayElements
 from agentbar import demo
 from agentbar.config import Config, LayoutConfig
 from agentbar.daemon import Daemon
+from agentbar.heads import BusyBarHead
 from agentbar.layout import render
 from agentbar.model import AgentEvent, AgentState, EventKind
 from agentbar.registry import Registry
@@ -122,7 +123,8 @@ class StayingClient:
 def test_daemon_demo_hides_real_tiles_then_restores_them():
     async def go():
         sink = RecordingSink()
-        d = Daemon(Config(), sink)
+        cfg = Config()
+        d = Daemon(cfg, [BusyBarHead(cfg, sink)])
         real = AgentEvent("cc", "real", EventKind.STATE, time.time(), state=AgentState.WORKING, cwd="/w/real-proj")
         d.registry.apply(real)
         loop = asyncio.ensure_future(d._render_loop())

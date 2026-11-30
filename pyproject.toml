@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Show coding-agent session state on a BUSY Bar"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["busylib>=2.6,<3"]
+dependencies = [
+    "busylib>=2.6,<3",
+    "pyobjc-framework-cocoa>=13.1 ; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 agentbar = "agentbar.cli:main"

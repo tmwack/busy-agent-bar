@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import adapters, demo, layout, plugin, usage
 from .config import Config
+from .heads import Frame, Head
 from .paths import socket_path
 from .registry import Registry
 
@@ -37,6 +38,9 @@ def claim_socket(path: Path) -> None:
 
 
 FRAME_SLACK_S = 0.01  # wake just after a frame boundary, never just before it
+# The plugin's width when the tiles leave the bar no columns but the menubar shows the
+# plugin as text: the default area's width.
+PLUGIN_TEXT_WIDTH = 16
 
 
 def next_boundary(mono: float, period: float) -> float:
@@ -45,9 +49,11 @@ def next_boundary(mono: float, period: float) -> float:
 
 
 class Daemon:
-    def __init__(self, cfg: Config, sink) -> None:
+    def __init__(self, cfg: Config, heads: list[Head]) -> None:
+        if not heads:
+            raise ValueError("the daemon needs at least one head")
         self.cfg = cfg
-        self.sink = sink
+        self.heads = heads
         self.registry = Registry(
             cfg.timing.done_decay_s, cfg.timing.session_ttl_s, agent_pulse_s=cfg.timing.agent_pulse_s
         )
@@ -55,29 +61,39 @@ class Daemon:
         self._demo: Registry | None = None  # rendered instead of the real registry while a demo plays
         self._plugin_elements: dict[str, dict] = {}  # the plugin area's latest drawing
         self.plugin_status: dict | None = None
+        self._plugin_notch: str | None = None  # the plugin's text for the notch's left ear, if it has one
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
 
     def stop(self) -> None:
         self._stop.set()
 
-    async def run(self, path: Path | None = None) -> None:
+    def head(self, name: str) -> Head | None:
+        return next((h for h in self.heads if h.name == name), None)
+
+    async def run(self, path: Path | None = None, install_signals: bool = True) -> None:
+        """Serve the socket and render until stop(). install_signals=False when the
+        caller handles SIGINT/SIGTERM itself (with the menubar, the main thread is
+        AppKit's and this loop runs on another thread, where asyncio can't take signals)."""
         path = path or socket_path()
         claim_socket(path)
         server = await asyncio.start_unix_server(self._handle, path=str(path))
         os.chmod(path, 0o600)
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(sig, self.stop)
-        await self.sink.reset()
-        log.info("listening on %s", path)
+        if install_signals:
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                loop.add_signal_handler(sig, self.stop)
+        for head in self.heads:
+            await head.reset()
+        log.info("listening on %s; showing on %s", path, ", ".join(h.name for h in self.heads))
         plugin_task = asyncio.ensure_future(self._run_plugin())
         try:
             async with server:
                 await self._render_loop()
         finally:
             plugin_task.cancel()
-            await self.sink.reset()
+            for head in self.heads:
+                await head.reset()
             path.unlink(missing_ok=True)
 
     async def _run_plugin(self) -> None:
@@ -94,28 +110,33 @@ class Daemon:
         if not cfg.enabled:
             return
         if width < 1:
-            log.warning("plugin disabled: the tiles leave no columns on the left ([layout] x)")
-            return
+            if self.head("menubar") is None and self.head("notch") is None:
+                log.warning("plugin disabled: the tiles leave no columns on the left ([layout] x)")
+                return
+            width = PLUGIN_TEXT_WIDTH  # only the menubar or the notch shows it
         name = cfg.command or f"built-in {cfg.builtin}"
         tokens = usage.TokenCounter() if not cfg.command and cfg.builtin == "tokens" else None
         log.info("plugin: %s in a %dx%d area", name, width, plugin.HEIGHT)
         while not self._stop.is_set():
             started = time.time()
+            notch_text = None  # optional: a plugin may give the notch a short text; only tokens does
             try:
                 if cfg.command:
                     output = await self._plugin_output(cfg.command, cfg.timeout_s)
                 elif tokens is not None:
                     # A thread: the first read of the day walks every transcript.
-                    output = plugin.tokens_output(await asyncio.to_thread(tokens.update), width)
+                    total = await asyncio.to_thread(tokens.update)
+                    output = plugin.tokens_output(total, width)
+                    notch_text = plugin.tokens_notch(total)
                 else:
                     output = plugin.clock_output(datetime.now(), width)
                 elements = plugin.parse(output, width)
                 error = None
             except (plugin.PluginError, OSError) as exc:
-                elements, error = plugin.error_mark(width), str(exc)
+                elements, error, notch_text = plugin.error_mark(width), str(exc), None
             except Exception as exc:  # untrusted output must never stop the loop
                 log.exception("plugin output handling failed")
-                elements, error = plugin.error_mark(width), f"internal error: {exc}"
+                elements, error, notch_text = plugin.error_mark(width), f"internal error: {exc}", None
             if error != (self.plugin_status or {}).get("error"):
                 if error:
                     log.warning("plugin failed: %s", error)
@@ -123,6 +144,7 @@ class Daemon:
                     log.info("plugin ok")
             self.plugin_status = {"command": name, "last_run": started, "error": error}
             self._plugin_elements = {e["id"]: e for e in elements}
+            self._plugin_notch = notch_text
             self._wake.set()
             # The clock wakes just after the minute turns; the others run every interval_s.
             clock = datetime.now()
@@ -207,8 +229,7 @@ class Daemon:
         return {
             "demo": self._demo is not None,
             "plugin": self.plugin_status,
-            "blocked": self.sink.blocked,
-            "reachable": self.sink.reachable,
+            "heads": {h.name: h.status() for h in self.heads},
             "sessions": [
                 {
                     "source": s.source,
@@ -241,7 +262,8 @@ class Daemon:
                 await self._run_demo(msg, reader, writer)
                 return
             if msg.get("type") == "screen":
-                rgb = await self.sink.screen()
+                bar = self.head("busybar")
+                rgb = await bar.screen() if bar is not None else None
                 reply = {"rgb": base64.b64encode(rgb).decode() if rgb else None}
                 writer.write(json.dumps(reply).encode() + b"\n")
                 await writer.drain()
@@ -260,10 +282,9 @@ class Daemon:
             writer.close()
 
     async def _render_loop(self) -> None:
-        timing, lay = self.cfg.timing, self.cfg.layout
+        timing = self.cfg.timing
         half = timing.blink_period_s / 2
         step = timing.shimmer_step_s
-        pulse_half = timing.agent_pulse_s / 2
         next_refresh = time.monotonic() + timing.refresh_s
         while not self._stop.is_set():
             self._wake.clear()
@@ -274,25 +295,26 @@ class Daemon:
             sessions = (self._demo if self._demo is not None else self.registry).sessions()
             mono = time.monotonic()
             if mono >= next_refresh:
-                self.sink.invalidate()
+                for head in self.heads:
+                    head.invalidate()
                 next_refresh = mono + timing.refresh_s
             # One frame clock: every animation steps on multiples of its period counted
             # from the same origin, so changes that fall on the same instant go out in
-            # one draw request.
-            blink_on = int(mono / half) % 2 == 0
-            shimmer_phase = int(mono / step)  # frame count; layout takes each animation's cycle
-            desired = layout.render(sessions, lay, blink_on, shimmer_phase, now, timing.agent_pulse_s)
-            desired.update(self._plugin_elements)  # the plugin keeps showing during a demo
-            await self.sink.apply(desired)
-            periods = [
-                p
-                for p, active in (
-                    (half, layout.blinking(sessions, lay)),
-                    (step, layout.shimmering(sessions, lay)),
-                    (pulse_half, layout.pulsing(sessions, lay)),
-                )
-                if active
-            ]
+            # one draw request, and the menubar blinks in step with the bar.
+            bar = self.head("busybar")
+            frame = Frame(
+                sessions=sessions,
+                now=now,
+                blink_on=int(mono / half) % 2 == 0,
+                shimmer_phase=int(mono / step),  # frame count; layout takes each animation's cycle
+                plugin_elements=self._plugin_elements,
+                plugin_status=self.plugin_status,
+                bar=bar.status() if bar is not None else None,
+                demo=self._demo is not None,
+                plugin_notch=self._plugin_notch,
+            )
+            await asyncio.gather(*(head.show(frame) for head in self.heads))
+            periods = [p for head in self.heads for p in head.periods(sessions)]
             timeout = min([next_boundary(mono, p) for p in periods], default=1.0)
             await self._sleep(timeout)
 
