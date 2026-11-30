@@ -85,3 +85,46 @@ def test_session_lifecycle_in_registry():
     assert s.state is AgentState.DONE and s.top_state is AgentState.DONE
     r.apply(ev("session.deleted", ts=7))
     assert r.sessions() == []
+
+
+def test_renames_and_auto_title_marks():
+    renamed = ev("session.renamed", title="Payments refactor")
+    assert (renamed.kind, renamed.renamed, renamed.title, renamed.title_pending) == (
+        EventKind.TOUCH,
+        "Payments refactor",
+        None,
+        False,
+    )
+    assert ev("session.title.generating").title_pending
+    # A subagent's title never labels a tile; a rename without a title is ignored.
+    assert sub("session.renamed", title="explore the repo").renamed is None
+    assert sub("session.title.generating").title_pending is False
+    assert ev("session.renamed").renamed is None
+
+
+def test_only_your_own_rename_labels_the_tile():
+    r = Registry(done_decay_s=3600, session_ttl_s=7200)
+    r.apply(ev("session.created", ts=1))
+    (s,) = r.sessions()
+    # OpenCode's auto-title: announced by the plugin's title hook, then the rename.
+    r.apply(ev("session.title.generating", ts=2))
+    assert not r.apply(ev("session.renamed", ts=5, title="Reply with word OK"))
+    assert s.title is None
+    # Your rename, later.
+    assert r.apply(ev("session.renamed", ts=60, title="  Payments  "))
+    assert s.title == "Payments"
+    assert not r.apply(ev("session.renamed", ts=61, title="Payments"))  # unchanged
+    # OpenCode retitling later is still ignored, and keeps your title.
+    r.apply(ev("session.title.generating", ts=100))
+    r.apply(ev("session.renamed", ts=104, title="Something else"))
+    assert s.title == "Payments"
+
+
+def test_a_stale_auto_title_mark_does_not_swallow_your_rename():
+    r = Registry(done_decay_s=3600, session_ttl_s=7200)
+    r.apply(ev("session.title.generating", ts=1))  # a generation that never finished
+    r.apply(ev("session.renamed", ts=1 + 301, title="Mine"))
+    (s,) = r.sessions()
+    assert s.title == "Mine" and s.auto_title_until is None
+    assert r.apply(ev("session.renamed", ts=400, title=""))  # cleared: back to the folder
+    assert s.title is None

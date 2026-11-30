@@ -10,6 +10,11 @@ from .model import Agent, AgentEvent, AgentState, EventKind, Session
 
 log = logging.getLogger(__name__)
 
+# How long after a harness says it's generating a title its rename still counts as that
+# title. Title generation is one short model call; the limit keeps a failed generation
+# from swallowing the user's next rename.
+AUTO_TITLE_WINDOW_S = 300.0
+
 
 def pid_alive(pid: int) -> bool:
     try:
@@ -66,6 +71,10 @@ class Registry:
             changed = True
         if ev.pid:
             session.pid = ev.pid
+        if ev.title_pending:
+            session.auto_title_until = ev.ts + AUTO_TITLE_WINDOW_S
+        if ev.renamed is not None:
+            changed = self._rename(session, ev) or changed
         if ev.kind is EventKind.STATE and ev.state is not AgentState.IDLE and not session.active:
             log.info("session %s active", ev.session_id)
             session.active = True
@@ -90,6 +99,20 @@ class Registry:
                 session.state_since = ev.ts
                 changed = True
         return changed
+
+    def _rename(self, session: Session, ev: AgentEvent) -> bool:
+        """A rename is the user's, and becomes the title (and so the label), unless it's the
+        title the harness said it was generating."""
+        pending, session.auto_title_until = session.auto_title_until, None
+        if pending is not None and ev.ts <= pending:
+            log.info("session %s: titled %r by the harness; label unchanged", session.session_id, ev.renamed)
+            return False
+        title = ev.renamed.strip()[:200] or None
+        if title == session.title:
+            return False
+        log.info("session %s renamed to %r", session.session_id, title)
+        session.title = title
+        return True
 
     def _apply_agent(self, session: Session, ev: AgentEvent) -> bool:
         """Events from a subagent change that agent, never the session's own state."""

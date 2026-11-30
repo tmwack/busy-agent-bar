@@ -36,6 +36,10 @@ class AgentEvent:
     agent_id: str | None = None  # set when the event comes from a subagent of the session
     agent_type: str | None = None
     agents_idle: bool = False  # harness reports no subagents or background work in flight
+    # Renames, for harnesses that also title sessions themselves (OpenCode): the registry
+    # keeps a rename as the title unless the harness said it was generating one.
+    renamed: str | None = None  # the session was renamed to this
+    title_pending: bool = False  # the harness is generating a title; its next rename is its own
 
 
 @dataclass
@@ -64,6 +68,7 @@ class Session:
     pid: int | None = None
     detail: str | None = None
     agents: dict[str, Agent] = field(default_factory=dict)
+    auto_title_until: float | None = None  # a rename until then is the harness's own title, not the user's
     # Set by the first prompt, tool call or subagent. Sessions that only started (Claude
     # Code's pre-started spares, a launcher's own session, untouched background
     # sessions) fire SessionStart too, and stay hidden until they do something.

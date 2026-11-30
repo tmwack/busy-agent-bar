@@ -18,13 +18,19 @@ State mapping:
                     interrupted              -> DONE; for a subagent, its square ends
   session.execution.interrupted (superseded) -> no change: a new execution follows
   session.deleted / session.archived         -> session removed (subagent: square ends)
+  session.title.generating (plugin's own)    -> OpenCode is auto-titling; its next rename is ignored
+  session.renamed                            -> the title, unless it's that auto-title
   anything else                              -> no change
 
 Events from a grandchild session keep the mapping, applied to the subagent square they
 roll up to, but only the subagent's own session ends its square.
 
-The adapter never sets a title: OpenCode titles every session automatically, so tile
-labels come from the project folder.
+Titles: OpenCode titles every session automatically, and those titles would make poor
+labels, so a tile is labelled by its project folder until you rename the session
+yourself. The plugin's `title` hook reports each auto-title as it starts
+(session.title.generating); the registry ignores the rename that follows it and keeps any
+other rename as the title, as Claude Code's /rename is. Subagents' titles are ignored:
+their squares have no label.
 """
 
 from __future__ import annotations
@@ -91,4 +97,8 @@ def normalize(payload: dict, ts: float, pid: int | None) -> AgentEvent | None:
         return state(AgentState.DONE, payload.get("reason"))
     if name in REMOVED_EVENTS:
         return end if own else touch
+    if name == "session.title.generating" and not agent_id:
+        return AgentEvent(kind=EventKind.TOUCH, title_pending=True, **common)
+    if name == "session.renamed" and not agent_id and isinstance(title := payload.get("title"), str):
+        return AgentEvent(kind=EventKind.TOUCH, renamed=title, **common)
     return touch
