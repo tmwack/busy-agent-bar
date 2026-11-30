@@ -3,11 +3,11 @@ import sys
 
 import pytest
 
-from agentbar import menubar
-from agentbar.config import Config, MenubarConfig
+from agentbar import notch
+from agentbar.config import Config, NotchConfig
 from agentbar.heads import Frame
-from agentbar.menubar import MenubarHead, MenuLine, labels, menu_lines, snapshot
 from agentbar.model import Agent, AgentState, Session
+from agentbar.notch import MenuLine, NotchHead, labels, menu_lines, snapshot
 from agentbar.usage import Tokens, UsageSummary
 
 S = AgentState
@@ -45,40 +45,40 @@ def test_one_glyph_and_label_per_session_with_a_shape_per_state():
         sess("mcpTenancy", S.DONE, first_seen=3),
         sess("agentbar", S.IDLE, first_seen=4),
     ]
-    snap = snapshot(frame(sessions), MenubarConfig())
+    snap = snapshot(frame(sessions), NotchConfig(max_sessions=4))  # one per state; the default shows 3
     assert title_of(snap) == [
         ("◆", "bab", S.NEEDS_INPUT, False),
         ("◐", "ire", S.WORKING, False),
         ("●", "mt", S.DONE, False),
         ("○", "a", S.IDLE, False),
     ]
-    assert len(set(menubar.GLYPHS.values())) == len(S)  # told apart without colour
+    assert len(set(notch.GLYPHS.values())) == len(S)  # told apart without colour
 
 
 def test_needs_input_blinks_and_can_be_turned_off():
     sessions = [sess("p", S.NEEDS_INPUT), sess("q", S.WORKING, first_seen=1)]
-    off = snapshot(frame(sessions, blink_on=False), MenubarConfig())
+    off = snapshot(frame(sessions, blink_on=False), NotchConfig())
     assert [i.dim for i in off.title.items] == [True, False]
-    assert menubar.blinking(sessions, MenubarConfig())
-    still = MenubarConfig(blink=False)
+    assert notch.blinking(sessions, NotchConfig())
+    still = NotchConfig(blink=False)
     assert not any(i.dim for i in snapshot(frame(sessions, blink_on=False), still).title.items)
-    assert not menubar.blinking(sessions, still)
+    assert not notch.blinking(sessions, still)
 
 
 def test_label_takes_the_most_active_state_of_session_and_agents():
     s = sess("p", S.DONE, agents=[(S.WORKING, None)])
-    [item] = snapshot(frame([s]), MenubarConfig()).title.items
+    [item] = snapshot(frame([s]), NotchConfig()).title.items
     assert item.state is S.WORKING
-    [row] = snapshot(frame([s]), MenubarConfig()).sessions
+    [row] = snapshot(frame([s]), NotchConfig()).sessions
     assert (row.state, row.top_state) == (S.DONE, S.WORKING)
 
 
 def test_hidden_sessions_stay_out_and_idle_can_be_hidden():
     sessions = [sess("spare", S.IDLE, active=False), sess("p", S.IDLE, first_seen=1), sess("q", S.DONE, first_seen=2)]
-    snap = snapshot(frame(sessions), MenubarConfig())
+    snap = snapshot(frame(sessions), NotchConfig())
     assert [i.label for i in snap.title.items] == ["p", "q"]
     assert [r.label for r in snap.sessions] == ["p", "q"]  # the unused spare isn't listed either
-    no_idle = snapshot(frame(sessions), MenubarConfig(show_idle=False))
+    no_idle = snapshot(frame(sessions), NotchConfig(show_idle=False))
     assert [i.label for i in no_idle.title.items] == ["q"]
     assert len(no_idle.sessions) == 2  # the dropdown still lists it
 
@@ -88,7 +88,7 @@ def test_overflow_keeps_the_most_active_and_counts_the_rest():
         sess(name, S.IDLE, first_seen=i) for i, name in enumerate(["alpha", "bravo", "charlie", "delta", "echo"])
     ]
     sessions[3].state = S.NEEDS_INPUT
-    snap = snapshot(frame(sessions), MenubarConfig(max_sessions=2))
+    snap = snapshot(frame(sessions), NotchConfig(max_sessions=2))
     assert [i.label for i in snap.title.items] == ["a", "d"]  # the oldest idle, the one needing input; first-seen order
     assert snap.title.overflow == 3
     assert len(snap.sessions) == 5
@@ -101,7 +101,7 @@ def test_labels_drop_padding_and_number_duplicates():
 
 
 def test_empty_title_and_menu():
-    snap = snapshot(frame([]), MenubarConfig())
+    snap = snapshot(frame([]), NotchConfig())
     assert snap.title.items == () and snap.title.overflow == 0
     assert menu_lines(snap, 0) == [MenuLine("No sessions")]
 
@@ -122,7 +122,7 @@ def test_menu_lists_sessions_agents_plugin_and_bar(monkeypatch):
         plugin_status={"command": "built-in tokens", "error": None},
         bar={"blocked": True, "reachable": True},
     )
-    snap = snapshot(f, MenubarConfig(), home="/home/me")
+    snap = snapshot(f, NotchConfig(), home="/home/me")
     assert menu_lines(snap, now=100.0 + 125) == [
         MenuLine("r   done 2m   refactor — ~/src/busy-agent-bar   (OpenCode)", S.NEEDS_INPUT),
         MenuLine("explore   needs input", S.NEEDS_INPUT, indent=1),
@@ -139,44 +139,44 @@ def test_plugin_line_joins_text_in_reading_order_and_reports_errors():
         "902": {"type": "rectangle", "x": 0, "y": 14},
         "903": {"type": "text", "x": 0, "y": 9, "text": "c"},
     }
-    assert menubar.plugin_line(elements, {"command": "/bin/x", "error": None}) == ("a b c", None)
-    assert menubar.plugin_line(elements, {"command": "/bin/x", "error": "exit status 3"}) == (None, "exit status 3")
-    assert menubar.plugin_line(elements, None) == (None, None)  # plugin off
-    snap = snapshot(frame([], plugin_status={"command": "/bin/x", "error": "boom"}), MenubarConfig())
+    assert notch.plugin_line(elements, {"command": "/bin/x", "error": None}) == ("a b c", None)
+    assert notch.plugin_line(elements, {"command": "/bin/x", "error": "exit status 3"}) == (None, "exit status 3")
+    assert notch.plugin_line(elements, None) == (None, None)  # plugin off
+    snap = snapshot(frame([], plugin_status={"command": "/bin/x", "error": "boom"}), NotchConfig())
     assert menu_lines(snap, 0)[-1] == MenuLine("⚠ Plugin failed: boom")
 
 
 def test_snapshot_carries_the_plugins_notch_text():
-    assert snapshot(frame([], plugin_notch="5.8M"), MenubarConfig()).plugin_notch == "5.8M"
-    assert snapshot(frame([]), MenubarConfig()).plugin_notch is None
+    assert snapshot(frame([], plugin_notch="5.8M"), NotchConfig()).plugin_notch == "5.8M"
+    assert snapshot(frame([]), NotchConfig()).plugin_notch is None
 
 
 def test_bar_line_and_demo():
-    assert menubar.bar_line(None) is None  # no bar head
-    assert menubar.bar_line({"blocked": False, "reachable": False}) == "BUSY Bar: unreachable"
-    assert menubar.bar_line({"blocked": False, "reachable": True}) == "BUSY Bar: ok"
-    assert menu_lines(snapshot(frame([], demo=True), MenubarConfig()), 0)[0].text.startswith("Demo playing")
+    assert notch.bar_line(None) is None  # no bar head
+    assert notch.bar_line({"blocked": False, "reachable": False}) == "BUSY Bar: unreachable"
+    assert notch.bar_line({"blocked": False, "reachable": True}) == "BUSY Bar: ok"
+    assert menu_lines(snapshot(frame([], demo=True), NotchConfig()), 0)[0].text.startswith("Demo playing")
 
 
 def test_title_runs_with_and_without_labels():
-    items = (menubar.TitleItem(S.NEEDS_INPUT, "bab", dim=True), menubar.TitleItem(S.DONE, "mt"))
-    text = "".join(r.text for r in menubar.title_runs(items, 2))
+    items = (notch.TitleItem(S.NEEDS_INPUT, "bab", dim=True), notch.TitleItem(S.DONE, "mt"))
+    text = "".join(r.text for r in notch.title_runs(items, 2))
     assert text == "◆ bab  ● mt  +2"
-    assert "".join(r.text for r in menubar.title_runs(items, 2, labels=False)) == "◆ ● +2"
-    assert menubar.title_runs((), 3) == (menubar.Run("+3", "more"),)
-    assert menubar.title_runs((), 0) == ()
-    glyph = menubar.title_runs(items, 0)[0]
+    assert "".join(r.text for r in notch.title_runs(items, 2, labels=False)) == "◆ ● +2"
+    assert notch.title_runs((), 3) == (notch.Run("+3", "more"),)
+    assert notch.title_runs((), 0) == ()
+    glyph = notch.title_runs(items, 0)[0]
     assert (glyph.role, glyph.state, glyph.dim) == ("glyph", S.NEEDS_INPUT, True)
 
 
 @pytest.mark.parametrize(("seconds", "text"), [(-1, "0s"), (59, "59s"), (60, "1m"), (7200, "2h"), (90000, "1d")])
 def test_age(seconds, text):
-    assert menubar.age(seconds) == text
+    assert notch.age(seconds) == text
 
 
 def test_head_publishes_only_changes_and_asks_for_blink_frames():
     published = []
-    head = MenubarHead(Config(), published.append)
+    head = NotchHead(Config(), published.append)
     sessions = [sess("p", S.NEEDS_INPUT)]
 
     async def go():
@@ -200,7 +200,7 @@ TODAY = UsageSummary(
 
 
 def test_usage_line_breaks_tokens_down_by_kind_and_harness():
-    assert menubar.usage_line(TODAY) == MenuLine(
+    assert notch.usage_line(TODAY) == MenuLine(
         "Tokens today: 55M",
         submenu=(
             MenuLine("Cache reads: 53M (98%)"),
@@ -211,13 +211,13 @@ def test_usage_line_breaks_tokens_down_by_kind_and_harness():
             MenuLine("Claude Code: 51M"),
             MenuLine("OpenCode: 4.0M"),
             None,
-            MenuLine(menubar.CACHE_NOTE),
+            MenuLine(notch.CACHE_NOTE),
         ),
     )
 
 
 def test_usage_line_names_tokens_without_a_breakdown_and_skips_idle_harnesses():
-    line = menubar.usage_line(UsageSummary(opencode=Tokens(cache_read=90, other=10)))
+    line = notch.usage_line(UsageSummary(opencode=Tokens(cache_read=90, other=10)))
     assert [x.text if x else None for x in line.submenu] == [
         "Cache reads: 90 (90%)",
         "Cache writes: 0 (0%)",
@@ -227,40 +227,40 @@ def test_usage_line_names_tokens_without_a_breakdown_and_skips_idle_harnesses():
         None,
         "OpenCode: 100",
         None,
-        menubar.CACHE_NOTE,
-        menubar.OTHER_NOTE,
+        notch.CACHE_NOTE,
+        notch.OTHER_NOTE,
     ]
-    assert menubar.usage_line(UsageSummary()) == MenuLine("Tokens today: 0")  # nothing to break down
+    assert notch.usage_line(UsageSummary()) == MenuLine("Tokens today: 0")  # nothing to break down
 
 
 @pytest.mark.parametrize(
     ("n", "total", "text"), [(98, 100, "98%"), (14, 1000, "1.4%"), (1, 10**6, "<0.1%"), (0, 5, "0%")]
 )
 def test_share(n, total, text):
-    assert menubar.share(n, total) == text
+    assert notch.share(n, total) == text
 
 
 def test_usage_replaces_the_tokens_plugin_line_in_the_menu():
     tokens = {"900": {"type": "text", "x": 0, "y": 3, "text": "55M"}}
     plugin = {"command": "built-in tokens", "error": None}
-    snap = snapshot(frame([], plugin_elements=tokens, plugin_status=plugin, usage=TODAY), MenubarConfig())
+    snap = snapshot(frame([], plugin_elements=tokens, plugin_status=plugin, usage=TODAY), NotchConfig())
     assert snap.plugin is None and snap.usage == TODAY
-    assert menu_lines(snap, 0)[-1] == menubar.usage_line(TODAY)
+    assert menu_lines(snap, 0)[-1] == notch.usage_line(TODAY)
     # A command plugin keeps its own line; the tokens line follows it.
     clock = {"900": {"type": "text", "x": 0, "y": 3, "text": "9:41"}}
     snap = snapshot(
         frame([], plugin_elements=clock, plugin_status={"command": "/bin/clock", "error": None}, usage=TODAY),
-        MenubarConfig(),
+        NotchConfig(),
     )
     assert [x.text for x in menu_lines(snap, 0)[-2:]] == ["9:41", "Tokens today: 55M"]
     # Not counted yet: no tokens line beyond the plugin's.
-    snap = snapshot(frame([], plugin_elements=tokens, plugin_status=plugin), MenubarConfig())
+    snap = snapshot(frame([], plugin_elements=tokens, plugin_status=plugin), NotchConfig())
     assert menu_lines(snap, 0)[-1] == MenuLine("Tokens today: 55M") and snap.usage is None
 
 
 def test_head_republishes_only_when_the_counts_change():
     published = []
-    head = MenubarHead(Config(), published.append)
+    head = NotchHead(Config(), published.append)
 
     async def go():
         await head.show(frame([], usage=TODAY))
@@ -274,20 +274,19 @@ def test_head_republishes_only_when_the_counts_change():
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
 def test_appkit_title_and_menu():
     AppKit = pytest.importorskip("AppKit")
-    from agentbar.menubar_app import MenubarApp, state_color
+    from agentbar.notch_app import fill_menu, runs_string, state_color
 
-    app = MenubarApp(MenubarConfig(colors={S.WORKING: "#112233"}))
+    colors = {S.WORKING: "#112233"}
     snap = snapshot(
         frame([sess("p", S.NEEDS_INPUT, agents=[(S.WORKING, None)]), sess("q", S.DONE, first_seen=1)]),
-        MenubarConfig(max_sessions=1),
+        NotchConfig(max_sessions=1),
     )
-    assert str(app._title_string(snap.title).string()) == "◆ p  +1"
-    assert str(app._title_string(menubar.Title()).string()) == menubar.EMPTY_GLYPH
-    custom = state_color(S.WORKING, app.cfg.colors)
+    runs = notch.title_runs(snap.title.items, snap.title.overflow)
+    assert str(runs_string(runs, colors, 0.3).string()) == "◆ p  +1"
+    custom = state_color(S.WORKING, colors)
     assert round(custom.redComponent() * 255) == 0x11 and round(custom.blueComponent() * 255) == 0x33
     menu = AppKit.NSMenu.alloc().init()
-    app._snapshot = snap
-    app.fill_menu(menu)
+    fill_menu(menu, snap, colors)
     titles = [str(menu.itemAtIndex_(i).title()) for i in range(menu.numberOfItems())]
     assert titles[0].startswith("p   needs input") and titles[1] == "explore   working"
     assert menu.itemAtIndex_(0).image() is not None and menu.itemAtIndex_(1).indentationLevel() == 1
@@ -296,12 +295,10 @@ def test_appkit_title_and_menu():
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
 def test_appkit_menu_has_the_usage_submenu():
     AppKit = pytest.importorskip("AppKit")
-    from agentbar.menubar_app import MenubarApp
+    from agentbar.notch_app import fill_menu
 
-    app = MenubarApp(MenubarConfig())
-    app._snapshot = snapshot(frame([], usage=TODAY), MenubarConfig())
     menu = AppKit.NSMenu.alloc().init()
-    app.fill_menu(menu)
+    fill_menu(menu, snapshot(frame([], usage=TODAY), NotchConfig()), {})
     item = menu.itemAtIndex_(menu.numberOfItems() - 1)
     assert str(item.title()) == "Tokens today: 55M" and item.hasSubmenu()
     sub = item.submenu()
