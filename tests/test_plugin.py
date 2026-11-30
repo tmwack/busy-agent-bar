@@ -8,6 +8,7 @@ import pytest
 from agentbar import plugin
 from agentbar.config import Config, PluginConfig
 from agentbar.daemon import Daemon
+from agentbar.heads import BusyBarHead
 
 
 def test_plain_text_is_one_white_text_element():
@@ -95,7 +96,7 @@ def run_plugin_once(command, timeout_s=2.0, builtin="clock"):
 
     async def go():
         cfg = PluginConfig(command=command, builtin=builtin, interval_s=30, timeout_s=timeout_s)
-        d = Daemon(Config(plugin=cfg), NullSink())
+        d = Daemon(Config(plugin=cfg), [BusyBarHead(Config(), NullSink())])
         task = asyncio.ensure_future(d._run_plugin())
         while d.plugin_status is None:
             await asyncio.sleep(0.01)
@@ -110,6 +111,7 @@ def test_plugin_output_is_drawn_and_reported_ok():
     d = run_plugin_once("echo 9:41")
     assert [e["text"] for e in d._plugin_elements.values()] == ["9:41"]
     assert d.status()["plugin"]["error"] is None
+    assert d._plugin_notch is None  # commands give the notch nothing
 
 
 def test_failing_plugin_shows_the_error_mark():
@@ -137,12 +139,13 @@ def test_no_command_runs_the_builtin_clock():
     d = run_plugin_once(None)
     [text, _] = d._plugin_elements.values()
     assert ":" in text["text"]
+    assert d._plugin_notch is None  # the clock gives the notch nothing
     assert d.status()["plugin"] == {**d.status()["plugin"], "command": plugin.BUILTIN_CLOCK, "error": None}
 
 
 def test_disabled_plugin_draws_nothing():
     async def go():
-        d = Daemon(Config(plugin=PluginConfig(enabled=False)), NullSink())
+        d = Daemon(Config(plugin=PluginConfig(enabled=False)), [BusyBarHead(Config(), NullSink())])
         await asyncio.wait_for(d._run_plugin(), 1)  # returns at once
         return d
 
@@ -163,3 +166,4 @@ def test_tokens_builtin_draws_todays_total(tmp_path, monkeypatch):
     d = run_plugin_once(None, builtin="tokens")
     [text] = d._plugin_elements.values()
     assert text["text"] == "0" and d.status()["plugin"]["command"] == "built-in tokens"
+    assert d._plugin_notch == "0"  # and the notch's left ear shows it

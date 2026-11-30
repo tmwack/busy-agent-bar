@@ -1,7 +1,8 @@
 # agentbar
 
-Shows coding-agent session state on a BUSY Bar. The core is harness-agnostic;
-v1 ships only a Claude Code adapter.
+Shows coding-agent session state on a BUSY Bar, in the macOS menubar, beside the
+MacBook notch, or any mix of them. The core is harness-agnostic; v1 ships only a
+Claude Code adapter.
 
 ## Decisions (settled with Tyler)
 
@@ -15,10 +16,11 @@ v1 ships only a Claude Code adapter.
 - **Layout:** a region of side-by-side session tiles on the front display.
   The columns to its left (16 px by default) are the plugin area.
 - **Plugin area:** one plugin at a time. Built-ins are picked with
-  `[plugin] builtin`: `clock` (the default; `plugin.clock_output`, redrawn as
-  each minute starts; Tyler, 2026-11-18) or `tokens` (today's Claude Code
-  tokens across all sessions, counted by `usage.TokenCounter`; Tyler,
-  2026-11-23).
+  `[plugin] builtin`: `tokens` (the default since 2026-11-29, Tyler, so the
+  notch shows the count too; today's Claude Code tokens across all sessions,
+  counted by `usage.TokenCounter`; Tyler, 2026-11-23) or `clock` (the default
+  until then; `plugin.clock_output`, redrawn as each minute starts; Tyler,
+  2026-11-18).
   A command (`[plugin] command`, `interval_s`, `timeout_s`) replaces it, and
   `enabled = false` turns the area off. agentbar runs the plugin and draws its
   output (one line of text, or JSON text / rectangle / xpmbitmap elements in
@@ -112,11 +114,70 @@ v1 ships only a Claude Code adapter.
   as parked but the label stays legible.
 - **BUSY timer active:** yield, i.e. hide the tiles until it ends.
 - **Platform:** macOS. The bar is connected over USB.
+- **Menubar head** (Tyler, 2026-11-29): `[output] heads` picks where sessions
+  show: `busybar` (the default), `menubar`, or both at once; `agentbar run
+  --head` overrides it. Both heads get the same frame from one registry, so
+  demos and blinking stay in step.
+  - Native status glyphs, not a pixel copy of the tiles: one glyph and label per
+    session. Each state has its own glyph shape (`◆` needs input, `◐` working,
+    `●` done, `○` idle) as its non-colour cue, standing in for the bar's motion;
+    needs input also blinks. Labels are the bar's initials without the `-`
+    padding, duplicates get an appended digit (`bab1`).
+  - macOS system colours (orange, green, secondary label) by default, with
+    `[menubar.colors]` overrides: the bar's palette is tuned for gamma 2.8 LEDs,
+    and idle `#385868` almost vanishes on a dark menubar.
+  - At most `max_sessions` (5) entries, then `+N`, so the item stays clear of
+    the notch.
+  - The plugin area shows as a line of text in the dropdown (text elements
+    joined in reading order; `Tokens today: ` before the tokens built-in), not
+    in the menubar itself.
+  - In-process PyObjC (`pyobjc-framework-Cocoa`, a darwin-only dependency,
+    imported only with the menubar on), not a SwiftBar plugin or a Swift
+    helper. AppKit owns the main thread; the daemon's asyncio loop runs on a
+    worker thread, and snapshots cross over with `AppHelper.callAfter`.
+  - No Quit item: launchd's KeepAlive would restart the daemon. Session rows
+    do nothing when clicked (focusing the session's terminal is a separate
+    idea). Project icons aren't drawn in the menubar yet.
+- **Notch head** (Tyler, 2026-11-29): `"notch"` in `[output] heads`. A status
+  item can't sit by the notch (macOS places those), so the notch head is a
+  borderless, transparent, non-activating `NSPanel` at `NSMainMenuWindowLevel + 1`
+  (`canJoinAllSpaces | stationary | fullScreenAuxiliary | ignoresCycle`). It's
+  placed with `NSScreen.auxiliaryTopLeftArea` / `auxiliaryTopRightArea`. It
+  draws the same `Snapshot` as the status item. The black shape covers the
+  whole notch (from `OUTSET`, 3 pt, left of it) and the ear on its right, as
+  deep as the menubar, with rounded bottom corners and concave top shoulders on
+  both sides. An earlier ear that only met the notch (from 14 pt inside it, 32
+  pt deep, from `safeAreaInsets.top`) showed a step at the notch's bottom
+  corner (Tyler, 2026-11-29). At the 13" Air's default "looks like 1470x956", 1
+  pt is about 1.74 physical pixels, so the notch's real bottom falls between
+  round points; the menubar is 33 pt (32.5 pt of bar and a 1 px line), the
+  inset 32. Drawn over the whole notch, no notch edge shows, so the depth needn't
+  match it exactly. Depth: the menubar's (screen top minus `visibleFrame` top),
+  at least the inset + 1 pt when the menubar is hidden.
+  - Sessions go in the right ear. The left ear holds the plugin's notch
+    text, which is optional for a plugin: only the `tokens` built-in gives one
+    (`plugin.tokens_notch`, the compact count, in grey), so the left ear shows
+    only while that plugin is on (Tyler, 2026-11-29). It shows even with no
+    session. It covers the end of an app's menus if they reach the notch, so
+    it stays short. A future plugin may give a notch text too.
+  - `max_width` (110 pt right of the notch) caps it, because the ear covers
+    menubar items. Fitting order: glyphs with labels, then glyphs only, then the
+    least active (newest among equals) sessions move into `+N`.
+  - Nothing to show (no session, no notch text) or no notched display:
+    hidden (no pill); the status item covers other displays. It re-locates on `NSApplicationDidChangeScreenParametersNotification`.
+  - Fullscreen: shown, since the strip beside the notch is black there anyway.
+  - Clicks: the window is only as big as the ear, so clicks elsewhere go
+    through. Clicking the ear pops up the status item's dropdown
+    (`acceptsFirstMouse`, so one click does it). No hover-expand.
+  - Dark appearance on the panel, so labels are light on the black ear
+    whatever the system appearance.
 
 ## Architecture
 
 ```
-Claude Code hooks ─> agentbar-hook ─(unix socket)─> daemon: adapter → registry → layout → sink ─(HTTP)─> bar
+                                                                               ┌ BusyBarHead: layout → sink ─(HTTP)─> bar
+Claude Code hooks ─> agentbar-hook ─(unix socket)─> daemon: adapter → registry → Frame ┼ MenubarHead: snapshot ─> NSStatusItem
+                                                                               └ NotchHead: snapshot ─> NSPanel by the notch
 ```
 
 | File | Role |
@@ -127,12 +188,17 @@ Claude Code hooks ─> agentbar-hook ─(unix socket)─> daemon: adapter → re
 | `src/agentbar/registry.py` | Applies events; ignores out-of-order state events; decays DONE→IDLE; drops sessions whose PID died (TTL if no PID is known). Events with an `agent_id` change that agent only, never the session's state. |
 | `src/agentbar/layout.py` | Pure function: sessions → draw-element dicts. `initials()` builds labels. Each element's `z_index` is its id. Element ids are `100*(slot+1)` plus an offset: `+0` bar, `+1` label, `+2`/`+3` end caps and `+4` bouncing segment while working, `+5` project icon (instead of the `+1` label), `+10`… agent squares, `+20`… each working agent's bright pixel. |
 | `src/agentbar/sink.py` | `BusyBarSink`: sends only changed elements; on 409 clears its tiles and retries every `busy_retry_s`. `LogSink` is used for `--dry-run`. |
-| `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Full redraw every `refresh_s`. |
+| `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Each tick builds one `Frame` and shows it on every head (`asyncio.gather`), then sleeps until the earliest animation period any head asks for. Full redraw every `refresh_s`. `run(install_signals=False)` when AppKit owns the main thread. |
+| `src/agentbar/heads.py` | `Frame` (sessions, wall clock, blink and shimmer phase, plugin drawing and status, the bar's status, demo flag), the `Head` protocol, and `BusyBarHead` (`layout.render` + plugin elements → sink; asks for blink, shimmer and pulse frames). |
+| `src/agentbar/menubar.py` | Pure, no AppKit: `Frame` → immutable `Snapshot` (title items, session rows with subagents, plugin line, bar line), `title_runs()` (the title as glyph / label / `+N` runs, with or without labels), `menu_lines()` for the dropdown (ages computed when it opens), and `SnapshotHead`, which publishes a snapshot only when it changes and asks for blink frames only; `MenubarHead` is it with `[menubar]`. |
+| `src/agentbar/menubar_app.py` | AppKit (PyObjC), shared by both AppKit heads: `state_color`, `runs_string` (runs → attributed string), `glyph_image`, `fill_menu`. `MenubarApp` owns the `NSStatusItem` and rebuilds its `NSMenu` in `menuNeedsUpdate:`; session rows carry a coloured glyph image so plain titles keep system colours. `run(daemon, uis)`: accessory activation policy (no Dock icon), each UI's `install()`, an App Nap opt-out (`beginActivityWithOptions`), the daemon on a worker thread, SIGINT/SIGTERM via `signal.signal` plus a 0.25 s timer so Python gets to run them, and `NSApp.stop` + a posted event to return once the daemon ends. |
+| `src/agentbar/notch.py` | Pure: `fit()` (runs that fit `max_width`, given a measure function), `ear_frame()` (the window's frame from the notch's geometry and both ears' text widths), `text_x()` / `left_text_x()`, `left_text()`, the shape constants, and `NotchHead` (`SnapshotHead` with `[notch]`, plus the display it's on). |
+| `src/agentbar/notch_app.py` | AppKit: `NotchApp`, the panel and its `_EarView` (draws the black ear and the text, pops up the dropdown on click). `notch_screen()` finds the display with a notch; `locate()` turns its auxiliary areas into a `Notch`. |
 | `src/agentbar/install.py` | Idempotently merges hooks into `~/.claude/settings.json` (backs it up first; leaves non-agentbar hooks alone). Installs the launchd agent `com.agentbar.daemon`. |
-| `src/agentbar/plugin.py` | Pure: plugin command output (text or JSON elements) → elements positioned in the plugin area, ids and `z_index` from 900, clipped and checked; `error_mark()` for failures. The daemon runs the command (`/bin/sh -c`, own process group, killed on timeout) and merges the result into every render. |
+| `src/agentbar/plugin.py` | Pure: plugin command output (text or JSON elements) → elements positioned in the plugin area, ids and `z_index` from 900, clipped and checked; `error_mark()` for failures. The daemon runs the command (`/bin/sh -c`, own process group, killed on timeout) and merges the result into every render. A plugin may also give a short notch text (`Frame.plugin_notch`, the notch's left ear); only `tokens_notch()` does. |
 | `src/agentbar/usage.py` | `TokenCounter`: today's tokens (input + output + cache writes + cache reads) from Claude Code's transcripts in `~/.claude/projects`, subagents included. Each message is counted once by `message.id`: one response is split over several entries that repeat its usage (894 entries, 364 messages in one transcript), and forks copy messages. It skips files untouched since midnight, reads only new bytes, and keeps a partly written line for the next pass. |
 | `src/agentbar/demo.py` | Scripted demo scenes (`states`, `agents`) as timed steps of real `AgentEvent`s. `agentbar demo` asks the daemon to play them into a separate registry that it renders instead of the real one, then restores the real tiles (also on Ctrl-C). |
-| `src/agentbar/config.py` | Loads `~/.config/agentbar/config.toml` (all keys optional). Env overrides: `AGENTBAR_CONFIG`, `AGENTBAR_SOCKET`. |
+| `src/agentbar/config.py` | Loads `~/.config/agentbar/config.toml` (all keys optional), including `[output] heads` (`check_heads`: known names, non-empty, `menubar` only on macOS) and `[menubar]`. Env overrides: `AGENTBAR_CONFIG`, `AGENTBAR_SOCKET`. |
 
 ## Claude Code state mapping
 
@@ -266,6 +332,22 @@ saw, so a `/rename` shows on the tile after the next prompt.
 - Rendered elements validate against `busylib.types.DisplayElements`.
 - Hook forwarder cost: about 31 ms per call in the container. Each tool call
   fires two hooks.
+- Menubar head (2026-11-29): unit tests for the snapshot and menu, plus an
+  AppKit test (title string, colours, menu items) that runs only on macOS. Run
+  live from a terminal: the status item is created, `agentbar status` reports
+  it, both heads run together, SIGTERM exits cleanly and removes the socket, and
+  a second daemon exits with "already running". The title was checked rendered
+  offscreen in light and dark appearance. On Tyler's Mac the new item sat
+  behind the menubar's `«` overflow at first, so it hasn't been checked on
+  screen yet, nor under launchd.
+- Notch head (2026-11-29): unit tests for fitting, the frame and the head, plus
+  an AppKit layout test on macOS. Run live on Tyler's MacBook Air 15" (notch
+  x 645.5–824.5 pt, 32 pt tall): screenshots show the ear in place, blinking,
+  with three sessions as glyphs only and two with labels, and the status item
+  partly under it. Later the same day: the shape over the whole notch (Tyler
+  confirmed no step), `agentbar demo` on it, and the token count (`23M`) in a
+  left ear with the tokens plugin. Clicking the ear (the dropdown), fullscreen
+  Spaces and display changes haven't been tried yet.
 
 ## Verify on device first
 
@@ -285,6 +367,19 @@ saw, so a `/rename` shows on the tile after the next prompt.
    ghosts or flickers.
 8. Whether an idle steel-blue tile is clearly distinct from a done tile next to
    it.
+9. Menubar: the item shows when the daemon runs under launchd (a
+    LaunchAgent in the `gui/<uid>` domain), and the dropdown's rows read as
+    normal text, highlight included.
+10. Menubar: the needs-input blink keeps time with the bar's (App Nap
+    opt-out), and the item stays clear of the notch at `max_sessions`.
+11. Notch: on the real screen the shape and the notch read as one, with no
+    step at the notch's corners (a screenshot shows the pixels under the notch,
+    so only the eye can tell); LCD black glows slightly next to the notch's true
+    black, which no drawing can fix,
+    clicking the ear opens the dropdown without activating anything, and the ear
+    shows over fullscreen apps and on every Space.
+12. Notch: it hides when the lid closes on an external display, and comes back
+    when the built-in display returns.
 
 ## Known gaps / next ideas
 
@@ -318,6 +413,8 @@ agentbar status                  # tracked sessions, bar reachability
 agentbar screen --frames 4       # capture the bar's front display through the daemon
 agentbar demo                    # scripted demo; --scene states|agents, --loop
 agentbar run --dry-run -v        # foreground, no bar (stop the agent or set AGENTBAR_SOCKET)
+agentbar run --head menubar -v   # foreground, menubar only (--head is repeatable)
+agentbar run --head notch -v     # foreground, beside the notch
 agentbar uninstall
 uv run pytest
 uv run ruff format               # format
@@ -332,7 +429,10 @@ Logs: `~/Library/Logs/agentbar.log`.
   picking one and running with it.
 - Keep `hook.py` stdlib-only and fail-silent. It runs on every tool call and
   must never block or break the harness.
-- Keep `layout.py` pure; put device I/O in `sink.py`.
+- Keep `layout.py` pure; put device I/O in `sink.py`. Likewise keep
+  `menubar.py` and `notch.py` pure and AppKit in `menubar_app.py` and
+  `notch_app.py`, imported only when such a head is on, so the bar-only path
+  and the tests run without PyObjC.
 - Code is formatted with `ruff format` and must pass `ruff check` (rules in
   `pyproject.toml`).
 - No merge commits: merge PRs with squash or rebase, and update branches by

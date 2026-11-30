@@ -13,12 +13,14 @@ import time
 from pathlib import Path
 
 from . import demo, install
+from .config import HEADS
 from .paths import socket_path
 
 
 def _run(args: argparse.Namespace) -> int:
-    from .config import load
+    from .config import check_heads, load
     from .daemon import Daemon
+    from .heads import BusyBarHead
     from .sink import BusyBarSink, LogSink
 
     logging.basicConfig(
@@ -30,8 +32,38 @@ def _run(args: argparse.Namespace) -> int:
         for name in ("busylib", "httpx", "httpx2"):
             logging.getLogger(name).setLevel(logging.WARNING)
     cfg = load(args.config)
-    sink = LogSink() if args.dry_run else BusyBarSink(cfg.busybar, cfg.timing.busy_retry_s)
-    asyncio.run(Daemon(cfg, sink).run())
+    if args.head:
+        try:
+            cfg.output.heads = check_heads(args.head)
+        except ValueError as exc:
+            print(f"agentbar: {exc}", file=sys.stderr)
+            return 2
+    heads, uis = [], []
+    for name in cfg.output.heads:
+        if name == "busybar":
+            sink = LogSink() if args.dry_run else BusyBarSink(cfg.busybar, cfg.timing.busy_retry_s)
+            heads.append(BusyBarHead(cfg, sink))
+        elif name == "menubar":
+            from .menubar import MenubarHead
+            from .menubar_app import MenubarApp  # AppKit: only imported with an AppKit head on
+
+            ui = MenubarApp(cfg.menubar)
+            heads.append(MenubarHead(cfg, ui.publish))
+            uis.append(ui)
+        elif name == "notch":
+            from .notch import NotchHead
+            from .notch_app import NotchApp
+
+            ui = NotchApp(cfg.notch)
+            heads.append(NotchHead(cfg, ui.publish, ui.status))
+            uis.append(ui)
+    daemon = Daemon(cfg, heads)
+    if uis:
+        from .menubar_app import run
+
+        run(daemon, uis)  # AppKit on this thread, the daemon on another
+    else:
+        asyncio.run(daemon.run())
     return 0
 
 
@@ -67,7 +99,7 @@ def _screen(args: argparse.Namespace) -> int:
         if reply is None:
             return 1
         if not reply.get("rgb"):
-            print("no capture (bar unreachable, or the daemon runs with --dry-run)", file=sys.stderr)
+            print("no capture (bar unreachable or not in [output] heads, or --dry-run)", file=sys.stderr)
             return 1
         rgb = base64.b64decode(reply["rgb"])
         if args.frames > 1:
@@ -118,7 +150,16 @@ def _status(_: argparse.Namespace) -> int:
     status = _ask("status")
     if status is None:
         return 1
-    print(f"bar: {'unreachable' if not status['reachable'] else 'yielding to BUSY' if status['blocked'] else 'ok'}")
+    heads = status.get("heads", {})
+    if bar := heads.get("busybar"):
+        print(f"bar: {'unreachable' if not bar['reachable'] else 'yielding to BUSY' if bar['blocked'] else 'ok'}")
+    else:
+        print("bar: not in use ([output] heads)")
+    if "menubar" in heads:
+        print("menubar: on")
+    if "notch" in heads:
+        display = heads["notch"].get("display")
+        print(f"notch: on {display}" if display else "notch: on, but no display has a notch (hidden)")
     if status.get("demo"):
         print("demo: running (real sessions are hidden until it ends)")
     if plug := status.get("plugin"):
@@ -165,6 +206,12 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="run the daemon in the foreground")
     run.add_argument("--dry-run", action="store_true", help="log renders instead of drawing")
     run.add_argument("--config", type=Path, default=None)
+    run.add_argument(
+        "--head",
+        action="append",
+        choices=list(HEADS),
+        help="where to show sessions (repeatable; default: [output] heads in the config)",
+    )
     run.add_argument("-v", "--verbose", action="store_true")
     run.set_defaults(fn=_run)
 
