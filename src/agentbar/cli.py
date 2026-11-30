@@ -12,9 +12,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import demo, install
+from . import demo, icons, install
 from .config import HEADS
-from .paths import socket_path
+from .paths import config_path, socket_path
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -192,6 +192,15 @@ def _install(args: argparse.Namespace) -> int:
     if "opencode" in harnesses:
         target = install.install_opencode_plugin(args.opencode_plugins)
         print(f"OpenCode plugin installed at {target}")
+    # One copy of the skills: ~/.claude/skills serves Claude Code and OpenCode alike, so
+    # it goes there whenever Claude Code is on this machine, even with --harness opencode.
+    claude_here = "claude" in harnesses or args.claude_skills.parent.exists()
+    root, other = (
+        (args.claude_skills, args.opencode_skills) if claude_here else (args.opencode_skills, args.claude_skills)
+    )
+    install.uninstall_skills(other)
+    for target in install.install_skills(root):
+        print(f"skill installed at {target}")
     if not args.no_agent:
         install.install_agent()
         print(f"launchd agent loaded ({install.LAUNCHD_LABEL}); log: {install.LOG_PATH}")
@@ -206,9 +215,61 @@ def _uninstall(args: argparse.Namespace) -> int:
     if "opencode" in harnesses:
         removed = install.uninstall_opencode_plugin(args.opencode_plugins)
         print(f"OpenCode plugin removed from {removed}" if removed else "no OpenCode plugin to remove")
+    if set(harnesses) == set(install.HARNESSES):  # one harness's uninstall leaves the skill for the other
+        for target in install.uninstall_skills(args.claude_skills) + install.uninstall_skills(args.opencode_skills):
+            print(f"skill removed from {target}")
     if not args.no_agent:
         install.uninstall_agent()
         print("launchd agent removed")
+    return 0
+
+
+def _read_mask(source: str | None) -> str:
+    """A mask from a file, or from stdin for "-" or no file."""
+    if source in (None, "-"):
+        if sys.stdin.isatty():
+            print("paste the icon (rows of # and .), then Ctrl-D:", file=sys.stderr)
+        return sys.stdin.read()
+    return Path(source).read_text()
+
+
+def _restart(args: argparse.Namespace, what: str) -> None:
+    if args.no_restart:
+        print(f"restart the daemon to show {what}: launchctl kickstart -k gui/$(id -u)/{install.LAUNCHD_LABEL}")
+    elif install.restart_agent():
+        print(f"daemon restarted; {what} shows now")
+    else:
+        print(f"the launchd agent isn't loaded; restart your daemon to show {what}")
+
+
+def _icon(args: argparse.Namespace) -> int:
+    path = args.config or config_path()
+    try:
+        if args.icon_cmd == "preview":
+            print(icons.preview(icons.mask(_read_mask(args.file))))
+        elif args.icon_cmd == "list":
+            found = icons.icons(path)
+            if not found:
+                print(f"no project icons in {path}")
+            for folder, rows in found.items():
+                print(folder)
+                print(icons.preview(rows))
+        elif args.icon_cmd == "set":
+            rows = icons.mask(_read_mask(args.file))
+            text = path.read_text() if path.exists() else ""
+            backup = icons.write_config(path, icons.set_icon(text, args.folder, rows))
+            print(icons.preview(rows))
+            saved = f"icon for {icons.folder_key(args.folder)} saved in {path}"
+            print(saved + (f" (backup: {backup})" if backup else ""))
+            _restart(args, "it")
+        elif args.icon_cmd == "remove":
+            text = path.read_text() if path.exists() else ""
+            backup = icons.write_config(path, icons.remove_icon(text, args.folder))
+            print(f"icon for {icons.folder_key(args.folder)} removed from {path} (backup: {backup})")
+            _restart(args, "the label again")
+    except (ValueError, OSError) as exc:  # IconError is a ValueError, as are config errors
+        print(f"agentbar icon: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -245,6 +306,22 @@ def main(argv: list[str] | None = None) -> int:
     play.add_argument("--loop", action="store_true", help="repeat until Ctrl-C")
     play.set_defaults(fn=_demo)
 
+    icon = sub.add_parser("icon", help="preview, set, list or remove project icons (see the agentbar-icon skill)")
+    icon.add_argument("--config", type=Path, default=None, help="config file (default: ~/.config/agentbar/config.toml)")
+    icon_sub = icon.add_subparsers(dest="icon_cmd", required=True)
+    mask_help = "file with the icon's rows of # and . (default or -: stdin)"
+    p = icon_sub.add_parser("preview", help="check an icon and show it on a tile")
+    p.add_argument("file", nargs="?", help=mask_help)
+    p = icon_sub.add_parser("set", help="give a project folder (and the folders below it) an icon")
+    p.add_argument("folder")
+    p.add_argument("file", nargs="?", help=mask_help)
+    p.add_argument("--no-restart", action="store_true", help="don't restart the daemon")
+    icon_sub.add_parser("list", help="show the configured icons")
+    p = icon_sub.add_parser("remove", help="remove a folder's icon")
+    p.add_argument("folder")
+    p.add_argument("--no-restart", action="store_true", help="don't restart the daemon")
+    icon.set_defaults(fn=_icon)
+
     for name, fn, text, which in (
         ("install", _install, "add the harness integrations and the launchd agent", "default: those found here"),
         ("uninstall", _uninstall, "remove the harness integrations and the launchd agent", "default: both"),
@@ -258,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         p.add_argument("--settings", type=Path, default=install.CLAUDE_SETTINGS, help="Claude Code settings file")
         p.add_argument("--opencode-plugins", type=Path, default=install.OPENCODE_PLUGINS, help="OpenCode plugins dir")
+        p.add_argument("--claude-skills", type=Path, default=install.CLAUDE_SKILLS, help="Claude Code skills dir")
+        p.add_argument("--opencode-skills", type=Path, default=install.OPENCODE_SKILLS, help="OpenCode skills dir")
         p.add_argument("--no-agent", action="store_true", help="integrations only; skip launchd")
         p.set_defaults(fn=fn)
 

@@ -82,6 +82,13 @@ notes.
   `bab-` fills the 18 px exactly. Four full-width letters (no `- i j l r`),
   or a duplicate digit (`bab1`), are clipped by 1 px, and each `m v w x` adds
   a pixel; also accepted.
+- **Icon skill:** `agentbar install` adds an `agentbar-icon` skill (Tyler,
+  2026-11-30): the agent asks what to show, draws the mask, previews it with
+  `agentbar icon preview`, and saves it with `agentbar icon set`, which restarts
+  the daemon. The skill never edits the config itself. One copy goes in
+  `~/.claude/skills` when Claude Code is on the machine (OpenCode reads it too,
+  confirmed 2026-11-30), else in OpenCode's skills folder; never both, since
+  the id would be defined twice. No image-to-mask conversion yet.
 - **Project icons:** per-user config (`[projects."<folder>"] icon = """…"""`)
   can replace the label with a one-colour pixel mask of `#` and `.`, at most
   18×8, centred in rows 2–9. It matches sessions whose cwd is that folder or
@@ -221,7 +228,9 @@ OpenCode events ─> agentbar.ts plugin ───┘                            
 | `src/agentbar/menubar_app.py` | AppKit (PyObjC), shared by both AppKit heads: `state_color`, `runs_string` (runs → attributed string), `glyph_image`, `fill_menu`. `MenubarApp` owns the `NSStatusItem` and rebuilds its `NSMenu` in `menuNeedsUpdate:`; session rows carry a coloured glyph image so plain titles keep system colours. `run(daemon, uis)`: accessory activation policy (no Dock icon), each UI's `install()`, an App Nap opt-out (`beginActivityWithOptions`), the daemon on a worker thread, SIGINT/SIGTERM via `signal.signal` plus a 0.25 s timer so Python gets to run them, and `NSApp.stop` + a posted event to return once the daemon ends. `add_lines` builds submenus the same way. |
 | `src/agentbar/notch.py` | Pure: `fit()` (runs that fit `max_width`, given a measure function), `ear_frame()` (the window's frame from the notch's geometry and both ears' text widths), `text_x()` / `left_text_x()`, `left_text()`, the shape constants, and `NotchHead` (`SnapshotHead` with `[notch]`, plus the display it's on). |
 | `src/agentbar/notch_app.py` | AppKit: `NotchApp`, the panel and its `_EarView` (draws the black ear and the text, pops up the dropdown on click). `notch_screen()` finds the display with a notch; `locate()` turns its auxiliary areas into a `Notch`. |
-| `src/agentbar/install.py` | Claude Code: idempotently merges hooks into `~/.claude/settings.json` (backs it up first; leaves non-agentbar hooks alone). OpenCode: writes the plugin file (refuses to overwrite a file without the `agentbar-opencode-plugin` marker). `install` picks the harnesses it finds (`--harness` to choose). Installs the launchd agent `com.agentbar.daemon`. |
+| `src/agentbar/install.py` | Claude Code: idempotently merges hooks into `~/.claude/settings.json` (backs it up first; leaves non-agentbar hooks alone). OpenCode: writes the plugin file (refuses to overwrite a file without the `agentbar-opencode-plugin` marker). `install` picks the harnesses it finds (`--harness` to choose). Installs the launchd agent `com.agentbar.daemon`. Skills: `install_skills()` / `uninstall_skills()`; `restart_agent()` kickstarts the launchd agent (for `agentbar icon set`). |
+| `src/agentbar/icons.py` | `agentbar icon`: `mask()` checks a mask with `config.parse_icon`; `preview()` draws it on a tile in the terminal, placed as `layout.py` places it; `set_icon()` / `remove_icon()` edit the config's text, changing only that folder's `[projects."…"]` table (found by parsing each header with `tomllib`, so any quoting works; comments before the next table stay with it); `write_config()` loads the result with `config.load` before backing up and replacing the file. |
+| `src/agentbar/skills/agentbar-icon/SKILL.md` | The skill `agentbar install` copies out. Keep the `agentbar-skill` marker in it: the installer only replaces or removes a skill folder that has it. |
 | `src/agentbar/plugin.py` | Pure: plugin command output (text or JSON elements) → elements positioned in the plugin area, ids and `z_index` from 900, clipped and checked; `error_mark()` for failures. The daemon runs the command (`/bin/sh -c`, own process group, killed on timeout) and merges the result into every render. A plugin may also give a short notch text (`Frame.plugin_notch`, the notch's left ear); only `tokens_notch()` does. |
 | `src/agentbar/usage.py` | `TokenCounter`: today's tokens (input + output + cache writes + cache reads) from Claude Code's transcripts in `~/.claude/projects`, subagents included. Each message is counted once by `message.id`: one response is split over several entries that repeat its usage (894 entries, 364 messages in one transcript), and forks copy messages. It skips files untouched since midnight, reads only new bytes, and keeps a partly written line for the next pass. `OpenCodeTokens`: today's OpenCode tokens (input + output + reasoning + cache reads and writes, compactions included), added up from the plugin's `usage` messages and kept in `~/.local/state/agentbar/opencode-tokens.json` across daemon restarts. Steps that ran while the daemon was down are missed. Both count by kind (`Tokens`: input, output, cache writes, cache reads, plus `other` for OpenCode tokens sent without `kinds` by a plugin from before the breakdown); OpenCode reasoning counts as output, as Claude Code's thinking does. `UsageSummary` holds both harnesses' `Tokens` for the dropdown (`Frame.usage`). `compact()` formats counts for the bar and the menu. |
 | `src/agentbar/demo.py` | Scripted demo scenes (`states`, `agents`) as timed steps of real `AgentEvent`s. `agentbar demo` asks the daemon to play them into a separate registry that it renders instead of the real one, then restores the real tiles (also on Ctrl-C). |
@@ -501,6 +510,7 @@ agentbar run --dry-run -v        # foreground, no bar (stop the agent or set AGE
 agentbar run --head menubar -v   # foreground, menubar only (--head is repeatable)
 agentbar run --head notch -v     # foreground, beside the notch
 agentbar uninstall               # both harnesses unless --harness is given
+agentbar icon preview|set|list|remove   # project icons; see the agentbar-icon skill
 uv run pytest
 uv run ruff format               # format
 uv run ruff check                # lint (--fix to autofix)
