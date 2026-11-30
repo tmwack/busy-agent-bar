@@ -6,9 +6,8 @@ import pytest
 from agentbar import notch
 from agentbar.config import Config
 from agentbar.heads import Frame
-from agentbar.menubar import Title, TitleItem
 from agentbar.model import AgentState, Session
-from agentbar.notch import Notch, NotchHead, ear_frame, fit
+from agentbar.notch import Notch, NotchHead, Title, TitleItem, ear_frame, fit
 
 S = AgentState
 
@@ -68,7 +67,7 @@ def test_left_ear_holds_the_plugins_notch_text():
 
 
 def test_left_text_only_when_the_plugin_gives_one():
-    from agentbar.menubar import Snapshot
+    from agentbar.notch import Snapshot
 
     assert notch.left_text(Snapshot(Title(), plugin_notch="5.8M")) == "5.8M"
     assert notch.left_text(Snapshot(Title())) is None  # the clock, a command, or the plugin off
@@ -93,7 +92,7 @@ def test_head_uses_the_notch_section_and_reports_the_display():
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
 def test_appkit_ear_lays_out_beside_the_notch():
     pytest.importorskip("AppKit")
-    from agentbar.menubar import Snapshot
+    from agentbar.notch import Snapshot
     from agentbar.notch_app import NotchApp
 
     app = NotchApp(Config().notch)

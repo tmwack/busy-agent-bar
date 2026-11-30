@@ -64,26 +64,27 @@ def test_heads_default_to_the_bar(tmp_path):
     assert load(tmp_path / "missing.toml").output.heads == ["busybar"]
 
 
-def test_heads_and_menubar_options(tmp_path, monkeypatch):
+def test_heads_and_notch_options(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     path = tmp_path / "config.toml"
     path.write_text(
-        '[output]\nheads = ["menubar", "busybar", "menubar"]\n'
-        '[menubar]\nmax_sessions = 2\nblink = false\n[menubar.colors]\nneeds_input = "#FF8800"\n'
+        '[output]\nheads = ["notch", "busybar", "notch"]\n'
+        '[notch]\nmax_sessions = 2\nblink = false\n[notch.colors]\nneeds_input = "#FF8800"\n'
     )
     cfg = load(path)
-    assert cfg.output.heads == ["menubar", "busybar"]
-    assert (cfg.menubar.max_sessions, cfg.menubar.blink) == (2, False)
-    assert cfg.menubar.colors == {AgentState.NEEDS_INPUT: "#FF8800"}  # the rest use system colours
+    assert cfg.output.heads == ["notch", "busybar"]
+    assert (cfg.notch.max_sessions, cfg.notch.blink) == (2, False)
+    assert cfg.notch.colors == {AgentState.NEEDS_INPUT: "#FF8800"}  # the rest use system colours
 
 
 @pytest.mark.parametrize(
     ("heads", "platform", "message"),
     [
         ([], "darwin", "non-empty list"),
-        ("menubar", "darwin", "non-empty list"),
+        ("notch", "darwin", "non-empty list"),
         (["bar"], "darwin", "unknown head 'bar'"),
-        (["menubar"], "linux", "needs macOS"),
+        (["notch"], "linux", "needs macOS"),
+        (["busybar", "menubar"], "darwin", "menubar head was removed"),
     ],
 )
 def test_bad_heads_are_rejected(heads, platform, message):
@@ -92,9 +93,19 @@ def test_bad_heads_are_rejected(heads, platform, message):
     assert check_heads(["busybar"], "linux") == ["busybar"]  # the bar works anywhere
 
 
-def test_menubar_needs_one_session_at_least(tmp_path):
+def test_a_config_for_the_removed_menubar_head_says_so(tmp_path):
     path = tmp_path / "config.toml"
-    path.write_text("[menubar]\nmax_sessions = 0\n")
+    path.write_text('[output]\nheads = ["menubar"]\n')
+    with pytest.raises(ValueError, match='menubar head was removed; use "notch"'):
+        load(path)
+    path.write_text("[menubar]\nmax_sessions = 5\n")
+    with pytest.raises(ValueError, match=r"^\[menubar\]: the menubar head was removed.*Delete the table"):
+        load(path)
+
+
+def test_notch_needs_one_session_at_least(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("[notch]\nmax_sessions = 0\n")
     with pytest.raises(ValueError, match="max_sessions"):
         load(path)
 

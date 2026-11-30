@@ -1,5 +1,5 @@
 """Heads: where session state is shown. The daemon builds one Frame per tick and hands
-it to every head: the BUSY Bar (BusyBarHead, here) and the macOS menubar (menubar.py)."""
+it to every head: the BUSY Bar (BusyBarHead, here) and the MacBook notch (notch.py)."""
 
 from __future__ import annotations
 

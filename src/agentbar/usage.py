@@ -1,4 +1,4 @@
-"""Today's token usage, for the built-in `tokens` plugin and the menubar / notch dropdown.
+"""Today's token usage, for the built-in `tokens` plugin and the notch's dropdown.
 
 Tokens are counted by kind: fresh input, output, prompt-cache writes and cache reads.
 Cache reads are the earlier conversation re-read on each turn, so they are most of the

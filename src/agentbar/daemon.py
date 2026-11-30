@@ -39,8 +39,8 @@ def claim_socket(path: Path) -> None:
 
 
 FRAME_SLACK_S = 0.01  # wake just after a frame boundary, never just before it
-# The plugin's width when the tiles leave the bar no columns but the menubar shows the
-# plugin as text: the default area's width.
+# The plugin's width when the tiles leave the bar no columns but the notch's dropdown
+# shows the plugin as text: the default area's width.
 PLUGIN_TEXT_WIDTH = 16
 
 
@@ -98,7 +98,7 @@ class Daemon:
 
     async def run(self, path: Path | None = None, install_signals: bool = True) -> None:
         """Serve the socket and render until stop(). install_signals=False when the
-        caller handles SIGINT/SIGTERM itself (with the menubar, the main thread is
+        caller handles SIGINT/SIGTERM itself (with the notch, the main thread is
         AppKit's and this loop runs on another thread, where asyncio can't take signals)."""
         path = path or socket_path()
         claim_socket(path)
@@ -141,10 +141,10 @@ class Daemon:
         return summary
 
     async def _count_tokens(self) -> None:
-        """Keep self.usage current for the menubar and notch dropdown when the tokens
+        """Keep self.usage current for the notch's dropdown when the tokens
         built-in isn't already counting (it calls _update_usage itself, so they never
         count twice)."""
-        if self.head("menubar") is None and self.head("notch") is None:
+        if self.head("notch") is None:
             return
         if self._tokens_plugin_on():
             return
@@ -170,10 +170,10 @@ class Daemon:
         if not cfg.enabled:
             return
         if width < 1:
-            if self.head("menubar") is None and self.head("notch") is None:
+            if self.head("notch") is None:
                 log.warning("plugin disabled: the tiles leave no columns on the left ([layout] x)")
                 return
-            width = PLUGIN_TEXT_WIDTH  # only the menubar or the notch shows it
+            width = PLUGIN_TEXT_WIDTH  # only the notch's dropdown shows it
         name = cfg.command or f"built-in {cfg.builtin}"
         tokens = self._tokens_plugin_on()
         log.info("plugin: %s in a %dx%d area", name, width, plugin.HEIGHT)
@@ -370,7 +370,7 @@ class Daemon:
                 next_refresh = mono + timing.refresh_s
             # One frame clock: every animation steps on multiples of its period counted
             # from the same origin, so changes that fall on the same instant go out in
-            # one draw request, and the menubar blinks in step with the bar.
+            # one draw request, and the notch blinks in step with the bar.
             bar = self.head("busybar")
             frame = Frame(
                 sessions=sessions,

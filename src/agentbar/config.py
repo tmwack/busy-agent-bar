@@ -92,25 +92,15 @@ class PluginConfig:
     timeout_s: float = 5.0
 
 
-HEADS = ("busybar", "menubar", "notch")
-MACOS_HEADS = ("menubar", "notch")
+HEADS = ("busybar", "notch")
+MACOS_HEADS = ("notch",)
+# The menubar head was removed on 2026-11-30; a config that still asks for it gets told so.
+REMOVED_MENUBAR = 'the menubar head was removed; use "notch" (MacBooks with a notch) or "busybar"'
 
 
 @dataclass
 class OutputConfig:
-    heads: list[str] = field(default_factory=lambda: ["busybar"])  # where sessions show: the bar, the menubar, or both
-
-
-@dataclass
-class MenubarConfig:
-    max_sessions: int = 5  # entries in the menubar; the rest show as "+N" (keeps the item clear of the notch)
-    name_chars: int = 4  # label length: the bar's initials, without the "-" padding
-    show_idle: bool = True
-    blink: bool = True  # needs input blinks (full / dim_alpha)
-    dim_alpha: float = 0.3
-    # State -> #RRGGBB. Unset states use system colours, which adapt to light and dark
-    # mode; the bar's palette is tuned for its LEDs and too dark on screen.
-    colors: dict[AgentState, str] = field(default_factory=dict)
+    heads: list[str] = field(default_factory=lambda: ["busybar"])  # where sessions show: the bar, the notch, or both
 
 
 @dataclass
@@ -120,13 +110,15 @@ class NotchConfig:
     # Points right of the notch, padding included. The ear covers whatever menubar
     # items sit there; beyond it labels go first, then the least active sessions ("+N").
     max_width: float = 110.0
-    max_sessions: int = 3
-    name_chars: int = 4
+    max_sessions: int = 3  # the rest show as "+N"
+    name_chars: int = 4  # label length: the bar's initials, without the "-" padding
     show_idle: bool = True
-    labels: bool = True
-    blink: bool = True
+    labels: bool = True  # false: glyphs only
+    blink: bool = True  # needs input blinks (full / dim_alpha)
     dim_alpha: float = 0.3
-    colors: dict[AgentState, str] = field(default_factory=dict)  # as [menubar.colors]
+    # State -> #RRGGBB. Unset states use system colours, which adapt to light and dark
+    # mode; the bar's palette is tuned for its LEDs and too dark on screen.
+    colors: dict[AgentState, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -136,7 +128,6 @@ class Config:
     timing: TimingConfig = field(default_factory=TimingConfig)
     plugin: PluginConfig = field(default_factory=PluginConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
-    menubar: MenubarConfig = field(default_factory=MenubarConfig)
     notch: NotchConfig = field(default_factory=NotchConfig)
 
 
@@ -145,6 +136,8 @@ def check_heads(heads: object, platform: str | None = None) -> list[str]:
     platform = platform or sys.platform
     if not isinstance(heads, list) or not heads or not all(isinstance(h, str) for h in heads):
         raise ValueError(f"[output] heads must be a non-empty list of {', '.join(HEADS)}")
+    if "menubar" in heads:
+        raise ValueError(REMOVED_MENUBAR)
     if unknown := [h for h in heads if h not in HEADS]:
         raise ValueError(f"unknown head {unknown[0]!r}; heads are {', '.join(HEADS)}")
     if (mac := next((h for h in heads if h in MACOS_HEADS), None)) and platform != "darwin":
@@ -202,7 +195,9 @@ def load(path: Path | None = None) -> Config:
     if not path.exists():
         return cfg
     data = tomllib.loads(path.read_text())
-    sections = ("busybar", "layout", "timing", "plugin", "output", "menubar", "notch")
+    sections = ("busybar", "layout", "timing", "plugin", "output", "notch")
+    if "menubar" in data:
+        raise ValueError(f"[menubar]: {REMOVED_MENUBAR}. Delete the table; [notch] takes the same keys")
     unknown = set(data) - {*sections, "projects"}
     if unknown:
         raise ValueError(f"unknown config sections: {sorted(unknown)}")
@@ -210,10 +205,8 @@ def load(path: Path | None = None) -> Config:
         if section in data:
             _apply(getattr(cfg, section), data[section], section)
     cfg.output.heads = check_heads(cfg.output.heads)
-    for section in ("menubar", "notch"):
-        view = getattr(cfg, section)
-        if not isinstance(view.max_sessions, int) or view.max_sessions < 1:
-            raise ValueError(f"[{section}] max_sessions must be at least 1")
+    if not isinstance(cfg.notch.max_sessions, int) or cfg.notch.max_sessions < 1:
+        raise ValueError("[notch] max_sessions must be at least 1")
     if not isinstance(cfg.notch.max_width, (int, float)) or cfg.notch.max_width < 40:
         raise ValueError("[notch] max_width must be at least 40 (points)")
     _apply_projects(cfg, data.get("projects", {}))  # after [layout], which sets tile_width

@@ -38,30 +38,22 @@ def _run(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f"agentbar: {exc}", file=sys.stderr)
             return 2
-    heads, uis = [], []
+    heads, ui = [], None
     for name in cfg.output.heads:
         if name == "busybar":
             sink = LogSink() if args.dry_run else BusyBarSink(cfg.busybar, cfg.timing.busy_retry_s)
             heads.append(BusyBarHead(cfg, sink))
-        elif name == "menubar":
-            from .menubar import MenubarHead
-            from .menubar_app import MenubarApp  # AppKit: only imported with an AppKit head on
-
-            ui = MenubarApp(cfg.menubar)
-            heads.append(MenubarHead(cfg, ui.publish))
-            uis.append(ui)
         elif name == "notch":
             from .notch import NotchHead
-            from .notch_app import NotchApp
+            from .notch_app import NotchApp  # AppKit: only imported with the notch head on
 
             ui = NotchApp(cfg.notch)
             heads.append(NotchHead(cfg, ui.publish, ui.status))
-            uis.append(ui)
     daemon = Daemon(cfg, heads)
-    if uis:
-        from .menubar_app import run
+    if ui is not None:
+        from .notch_app import run
 
-        run(daemon, uis)  # AppKit on this thread, the daemon on another
+        run(daemon, ui)  # AppKit on this thread, the daemon on another
     else:
         asyncio.run(daemon.run())
     return 0
@@ -155,8 +147,6 @@ def _status(_: argparse.Namespace) -> int:
         print(f"bar: {'unreachable' if not bar['reachable'] else 'yielding to BUSY' if bar['blocked'] else 'ok'}")
     else:
         print("bar: not in use ([output] heads)")
-    if "menubar" in heads:
-        print("menubar: on")
     if "notch" in heads:
         display = heads["notch"].get("display")
         print(f"notch: on {display}" if display else "notch: on, but no display has a notch (hidden)")
