@@ -3,19 +3,19 @@
 Shows what your coding agents are doing (working, waiting for you, or done) at a
 glance, without switching to the terminal.
 
-**Where it shows**, in any mix (`[output] heads` in the [config](#config)):
+**Where it shows**, in any mix (`[output] heads`; see [Heads](#heads)):
 
-- **[BUSY Bar](#reading-the-bar):** a tile per session on the bar's LED front display,
+- **[BUSY Bar](#busy-bar-head):** a tile per session on the bar's LED front display,
   up to three, with a square for each subagent.
 
   ![agentbar demo on a BUSY Bar: session tiles going through working, needs input, done and idle](docs/demo.gif)
 
-- **[Notch](#notch):** a glyph per session in a black "ear" that makes the MacBook
+- **[Notch](#notch-head):** a glyph per session in a black "ear" that makes the MacBook
   notch look wider, with today's token count on the other side.
 
   ![The notch on a MacBook Air, widened by agentbar's black ears: today's token count, 5.3M, on the left, and one working session on the right](docs/notch.jpg)
 
-- **[Menubar](#menubar):** a glyph per session in the macOS menubar.
+- **[Menubar](#menubar-head):** a glyph per session in the macOS menubar.
 
 The notch and the menubar both open a dropdown that lists every session, its
 subagents, and today's tokens by kind.
@@ -59,7 +59,7 @@ Both can run at once. The core is harness-agnostic, so others can be added (see
 
 - macOS.
 - A BUSY Bar connected over USB. Wi-Fi works too; see [Config](#config). With only
-  the [menubar](#menubar) or the [notch](#notch), no bar is needed.
+  the [menubar](#menubar-head) or the [notch](#notch-head) head, no bar is needed.
 - [Claude Code](https://code.claude.com), [OpenCode](https://opencode.ai) 2.x, or
   both.
 - [uv](https://docs.astral.sh/uv/). It fetches Python 3.11 or later by itself, so
@@ -90,7 +90,7 @@ The log should say `listening on …` and draw without errors. For Wi-Fi, set
 
 No bar, or want the menubar or notch too? Try `agentbar run --head menubar -v`
 or `--head notch -v` (repeat `--head` for several), then make it stick with
-`[output] heads` in the config. See [Menubar](#menubar) and [Notch](#notch).
+`[output] heads` in the config. See [Heads](#heads).
 
 ### 3. Install the integrations and the background agent
 
@@ -180,49 +180,68 @@ uv tool uninstall agentbar
 `~/.config/agentbar/` (config) and `~/.local/state/agentbar/` (socket, OpenCode
 token count) are left behind; delete them if you like.
 
-## Demo
+## Heads
 
-The GIF at the top shows `agentbar demo` on a bar. The demo plays scripted
-sessions through the running daemon, so you see the real layout and
-animations, in two scenes of about 16 s each:
+agentbar shows the same sessions on up to three heads, in any mix:
 
-| Scene | What it shows |
-| --- | --- |
-| `states` | One session goes through every state: working (bouncing segment) → needs input (amber blink) → done (solid green) → idle (steel blue). Then three sessions side by side |
-| `agents` | A session starts three subagents, each a spinning square. One needs input, so its square and the label blink amber. The main turn finishes while the agents keep working, and each agent's square pulses once as it finishes |
+| Head | Shows | Needs |
+| --- | --- | --- |
+| [BUSY Bar head](#busy-bar-head) (`busybar`) | a tile per session on the bar's LED display | a BUSY Bar |
+| [Menubar head](#menubar-head) (`menubar`) | a glyph per session in the macOS menubar | macOS |
+| [Notch head](#notch-head) (`notch`) | a glyph per session in a black "ear" beside the notch | a MacBook with a notch |
 
-While the demo plays, your real sessions are hidden. They keep being tracked
-and come back as soon as the demo ends or you press Ctrl-C. The terminal prints
-a caption for each step, so you can talk over it.
+Choose them with `[output] heads` in the [config](#config), then restart the daemon:
 
-```sh
-agentbar demo                    # both scenes, about 32 s
-agentbar demo --scene agents     # one scene; repeat --scene to pick several
-agentbar demo --loop             # repeat until Ctrl-C
-agentbar screen --frames 4       # what the bar shows right now, captured 4 times
+```toml
+[output]
+heads = ["busybar", "notch"]    # any of "busybar", "menubar", "notch"; default ["busybar"]
 ```
 
-## Reading the bar
+```sh
+launchctl kickstart -k gui/$(id -u)/com.agentbar.daemon
+```
 
-The front display gets a fixed region of `max_tiles` tiles, right-aligned by
-default. The columns to its left (16 px wide by default) are the
-[plugin](#plugin) area. Each tile shows:
+To try a head once, stop the launchd agent and run `agentbar run --head notch -v` in
+the foreground (`--head` is repeatable). The menubar and notch heads share one
+[dropdown](#the-dropdown).
 
-- a 4-character label;
-- a row of 2×2 squares, one per running subagent, in that agent's state colour
-  (up to 6);
-- a 2px bar in the session's state colour underneath, touching the squares.
+Every head shows a session only once it does something (a prompt, a tool call or a
+subagent): Claude Code also starts sessions nobody is using, such as spare
+background processes, and those stay off. `agentbar status` lists them as hidden.
+Each session shows the most active state of the session and its subagents, so a
+done session with a working subagent still shows as working.
 
-The label takes the most active state of the session and its subagents. A
-session that is done while a background agent works shows a green label and
-square over a still green bar. A subagent at a permission prompt turns its square
-and the label amber and blinking, whatever the session itself is doing.
+### BUSY Bar head
+
+![agentbar demo on a BUSY Bar: session tiles going through working, needs input, done and idle](docs/demo.gif)
+
+**Turn it on:** it's the default (`heads = ["busybar"]`). Connect the bar over USB,
+or set its Wi-Fi address and `token` under `[busybar]` in the [config](#config).
+
+**Reading it:** the front display gets a region of `max_tiles` (3) tiles,
+right-aligned. The 16 columns to its left are the [plugin](#plugin) area. Each tile
+has:
+
+- a 4-character label: initials, or a [project icon](#project-icons);
+- a row of 2×2 squares, one per running subagent, in that agent's state colour (up
+  to 6);
+- a 2 px bar in the session's state colour underneath.
+
+| State | Looks like |
+| --- | --- |
+| needs input | amber, blinking (bright/dim, 1 Hz) |
+| working | green; a segment bounces between the bar's end caps (every 6 s), and working subagents' squares spin a bright pixel |
+| done | green, a full, still bar; becomes idle after 1 hour |
+| idle | steel-blue label over a dim steel-blue bar |
+
+Working and done share green: working moves, done is still. Red is left out on
+purpose: the bar's own BUSY focus timer is red. See `AGENTS.md` for the reasons behind
+each colour.
 
 The label is the initials of the session's name, set with `claude --name` or
 `/rename` in Claude Code, or by renaming the session in OpenCode. Unnamed sessions
-use the project folder (cwd basename) instead.
-Words are split on `-`, `_`, spaces and case changes, and missing characters
-are filled with `-`:
+use the project folder (cwd basename) instead. Words are split on `-`, `_`, spaces
+and case changes, and missing characters are filled with `-`:
 
 | Name | Label |
 | --- | --- |
@@ -232,8 +251,8 @@ are filled with `-`:
 | `agentbar` | `a---` |
 | `one-two-three-four-five` | `ottf` |
 
-Sessions with the same label get a digit in place of the last character:
-`bab1`, `bab2`.
+Sessions with the same label get a digit in place of the last character: `bab1`,
+`bab2`.
 
 Labels use the bar's `condensed` font (7 px tall, most letters 4 px wide), which
 fills the tile: `bab-` is exactly 18 px. Four full-width letters with no `-`, `i`,
@@ -242,67 +261,118 @@ fills the tile: `bab-` is exactly 18 px. Four full-width letters with no `-`, `i
 edge. Rows 0–1 stay blank above the label. Descenders (`g j p q y`) reach row 10,
 leaving one blank row above the squares instead of three.
 
-| State | Colour | Behaviour |
-| --- | --- | --- |
-| needs input | amber | blinks (bright/dim, 1 Hz) |
-| working | green | a segment bounces between the bar's end caps (every 6 s); working agents' squares spin a bright pixel clockwise |
-| done | green, still and solid | becomes idle after 1 hour |
-| idle | steel-blue label, dim steel-blue bar | |
+**Behaviour:**
 
-Working and done share green: working moves, done is a full, still bar. Red is
-left out on purpose: the bar's own BUSY focus timer is red. See
-`CLAUDE.md` for the reasons behind each colour.
+- **More sessions than tiles:** higher-priority states win a tile (needs input >
+  working > done > idle), counting each session's subagents. Tiles stay in
+  first-seen order. Squares follow the same rule within a tile.
+- **BUSY timer:** while a native BUSY timer session runs, the bar refuses
+  lower-priority drawings with `409`. The daemon clears its tiles and retries every
+  5 s, redrawing once the session ends.
+- **One app at a time:** while the plugin area is on, agentbar always has something
+  on screen, so the bar's home screen doesn't show. See [Plugin](#plugin).
 
-A session gets a tile only once it does something: a prompt, a tool call or a
-subagent. Claude Code also starts sessions nobody is using (spare background
-processes, untouched background sessions), and those stay off the bar.
-`agentbar status` lists them as hidden.
+**Settings:** `[busybar]` (connection) and `[layout]`, `[layout.colors]` (tiles) in
+the [config](#config). `agentbar screen` captures what the bar is showing.
 
-If there are more sessions than tiles, higher-priority states win a tile
-(needs input > working > done > idle), counting each session's subagents.
-Tiles stay in first-seen order. Squares follow the same rule within a tile.
+### Menubar head
 
-While a native BUSY timer session is running, the bar refuses lower-priority
-drawings with `409`. The daemon then clears its tiles and retries every 5 s,
-redrawing once the session ends.
+**Turn it on:** add `"menubar"` to `heads`. No bar needed.
 
-## Menubar
+**Reading it:** one glyph and label per session, such as `◆ bab  ◐ ire  ● mt`. The
+labels are the [BUSY Bar head](#busy-bar-head)'s initials without the `-` padding
+(`a---` shows as `a`). Each state has its own glyph shape, so you can tell them apart
+without colour; on the bar, motion does that job:
 
-agentbar can show sessions in the macOS menubar, instead of on the bar or as
-well as on it:
+| State | Looks like |
+| --- | --- |
+| needs input | `◆`, orange, blinking |
+| working | `◐`, green |
+| done | `●`, green |
+| idle | `○`, grey |
+
+The colours are macOS system colours, which suit light and dark menubars; the bar's
+palette is tuned for its LEDs and too dark on screen.
+
+**Behaviour:**
+
+- **More sessions than `max_sessions`** show as `+N` after the ones with the most
+  active states.
+- **No sessions:** the item shows a dim `◌`, so you can still open the
+  [dropdown](#the-dropdown).
+- **Click the item** for the [dropdown](#the-dropdown).
+
+**Settings:**
 
 ```toml
-[output]
-heads = ["menubar"]              # or ["busybar", "menubar"] for both; default ["busybar"]
+[menubar]
+max_sessions = 5            # then "+N"
+name_chars = 4
+show_idle = true
+blink = true                # needs input blinks
+dim_alpha = 0.3             # the blink's off phase
+
+[menubar.colors]            # optional; any state left out keeps its system colour
+# needs_input = "#FFB000"
 ```
 
-Restart the daemon after the change (`launchctl kickstart -k
-gui/$(id -u)/com.agentbar.daemon`), or try it once in the foreground with `agentbar
-run --head menubar` (stop the launchd agent first).
+### Notch head
 
-The menubar shows one glyph and label per session, such as `◆ bab  ◐ ire  ● mt`.
-The labels are the bar's initials without the `-` padding (`a---` shows as `a`;
-duplicates are `bab1`, `bab2`). Each state has its own glyph shape, so you can
-tell them apart without colour; on the bar, motion does that job:
+![The notch on a MacBook Air, widened by agentbar's black ears: today's token count, 5.3M, on the left, and one working session, a green half-filled circle labelled "as", on the right](docs/notch.jpg)
 
-| State | Glyph | Colour |
-| --- | --- | --- |
-| needs input | `◆` | orange, blinking |
-| working | `◐` | green |
-| done | `●` | green |
-| idle | `○` | grey |
+**Turn it on:** add `"notch"` to `heads`. No bar needed.
 
-The glyph takes the most active state of the session and its subagents, like the
-bar's label. The colours are macOS system colours, which suit light and dark
-menubars; the bar's palette is tuned for its LEDs and too dark on screen. More
-than `max_sessions` sessions show as `+N` after the ones with the most active
-states. With no sessions, the item shows a dim `◌`.
+**Reading it:** the same glyphs and labels as the [Menubar head](#menubar-head), in a
+black "ear" on the right of the notch, so the notch looks wider. With the `tokens`
+[plugin](#plugin) on (the default), today's token count (such as `23M`) shows in grey
+on a short ear on the left. It's a window above the menubar, not a status item, so it
+sits right next to the notch. The black covers the notch too, a little wider and as
+deep as the menubar, so there's no seam where the two meet.
 
-Click the item for a dropdown: each session's label, state, how long it has been in
-it, its folder (and name, if set) and harness, then its subagents, indented. Below
-those are the [plugin](#plugin) area as text (the time, or your command's output;
-its error if it failed), today's tokens, and the bar's status when the bar is in use
-too.
+| State | Looks like |
+| --- | --- |
+| needs input | `◆`, orange, blinking |
+| working | `◐`, green |
+| done | `●`, green |
+| idle | `○`, grey |
+
+**Behaviour:**
+
+- **It covers the menubar items under it.** `max_width` (110 pt) caps it. When the
+  glyphs with labels (`◐ bab  ◆ ire`) don't fit, it drops the labels (`◐ ◆ ●`). If even
+  those don't fit, the least active sessions go into a `+N`. With the menubar head on
+  too, its status item is the leftmost one, so the ear covers part of it. The token
+  ear covers the end of an app's menus if they reach the notch.
+- **Click the ear** for the [dropdown](#the-dropdown). Clicks anywhere else go
+  through to the menubar.
+- **Nothing to show, nothing drawn:** with no session and no token count, or on a
+  display without a notch (external displays, older Macs; use the menubar head
+  there). The ears follow display changes.
+- **On every Space, and over fullscreen apps,** where the strip beside the notch is
+  black anyway.
+
+**Settings:**
+
+```toml
+[notch]
+max_width = 110             # points right of the notch, padding included
+max_sessions = 3
+name_chars = 4
+show_idle = true
+labels = true               # false: glyphs only
+blink = true
+dim_alpha = 0.3
+
+[notch.colors]              # optional, as [menubar.colors]
+```
+
+### The dropdown
+
+Click the [menubar](#menubar-head) item or the [notch](#notch-head) ear for a
+dropdown: each session's label, state, how long it has been in it, its folder (and
+name, if set) and harness, then its subagents, indented. Below those are the
+[plugin](#plugin) area as text (the time, or your command's output; its error if it
+failed), today's tokens, and the bar's status when the bar is in use too.
 
 Hover over `Tokens today: 55M` for a breakdown:
 
@@ -323,62 +393,27 @@ conversation. They are billed at a small fraction of the input price, so the big
 number is mostly cheap tokens; on a subscription it isn't a bill at all. The counts
 are tokens only; agentbar doesn't price them.
 
-`agentbar demo` plays in the menubar too.
+## Demo
 
-```toml
-[menubar]
-max_sessions = 5            # then "+N"
-name_chars = 4
-show_idle = true
-blink = true                # needs input blinks
-dim_alpha = 0.3             # the blink's off phase
+`agentbar demo` plays scripted sessions through the running daemon, on whichever
+heads are on, so you see the real layout and animations. The GIF in the
+[BUSY Bar head](#busy-bar-head) section is the demo on a bar. Two scenes of about
+16 s each:
 
-[menubar.colors]            # optional; any state left out keeps its system colour
-# needs_input = "#FFB000"
-```
+| Scene | What it shows |
+| --- | --- |
+| `states` | One session goes through every state: working (bouncing segment) → needs input (amber blink) → done (solid green) → idle (steel blue). Then three sessions side by side |
+| `agents` | A session starts three subagents, each a spinning square. One needs input, so its square and the label blink amber. The main turn finishes while the agents keep working, and each agent's square pulses once as it finishes |
 
-## Notch
+While the demo plays, your real sessions are hidden. They keep being tracked
+and come back as soon as the demo ends or you press Ctrl-C. The terminal prints
+a caption for each step, so you can talk over it.
 
-On a MacBook with a notch, agentbar can draw the glyphs in a black "ear" on the
-right of the notch, so the notch looks wider. It's a window above the menubar, not
-a status item, so it sits right next to the notch. The black covers the notch too,
-a little wider and as deep as the menubar, so there's no seam where the two meet:
-
-![The notch on a MacBook Air, widened by agentbar's black ears: today's token count, 5.3M, on the left, and one working session, a green half-filled circle labelled "as", on the right](docs/notch.jpg)
-
-```toml
-[output]
-heads = ["notch"]                # or with "busybar" and/or "menubar"
-```
-
-- **Sessions go on the right.** With the `tokens` [plugin](#plugin) on (the
-  default), today's token count (such as `23M`) shows in grey on a short ear on the
-  left too, even with no session. It covers the end of an app's menus if
-  they reach the notch. The clock and command plugins put nothing there.
-- **It covers the menubar items under it.** `max_width` (110 pt by default) caps
-  it. When the glyphs with labels (`◐ bab  ◆ ire`) don't fit, it drops the labels
-  (`◐ ◆ ●`). If even those don't fit, the least active sessions go into a `+N`.
-  With the menubar head on too, its status item is the leftmost one, so the ear
-  covers part of it.
-- **Click the ear** for the same dropdown as the [menubar](#menubar) item. Clicks
-  anywhere else go through to the menubar.
-- **No session (and no token count), nothing drawn.** On a display without a notch
-  (external displays, older Macs) nothing is drawn, so use the menubar head there. The
-  ears follow display changes.
-- **On every Space, and over fullscreen apps,** where the strip beside the notch is
-  black anyway.
-
-```toml
-[notch]
-max_width = 110             # points right of the notch, padding included
-max_sessions = 3
-name_chars = 4
-show_idle = true
-labels = true               # false: glyphs only
-blink = true
-dim_alpha = 0.3
-
-[notch.colors]              # optional, as [menubar.colors]
+```sh
+agentbar demo                    # both scenes, about 32 s
+agentbar demo --scene agents     # one scene; repeat --scene to pick several
+agentbar demo --loop             # repeat until Ctrl-C
+agentbar screen --frames 4       # what the bar shows right now, captured 4 times
 ```
 
 ## Config
@@ -387,7 +422,7 @@ dim_alpha = 0.3
 
 ```toml
 [output]
-heads = ["busybar"]         # any of "busybar", "menubar", "notch"; see Menubar and Notch
+heads = ["busybar"]         # any of "busybar", "menubar", "notch"; see Heads
 
 [busybar]
 host = "10.0.4.20"          # USB. For Wi-Fi: the bar's LAN IP plus `token`
@@ -477,7 +512,7 @@ layout. Two are built in, chosen with `builtin`:
 
 | `builtin` | Shows |
 | --- | --- |
-| `tokens` (default) | Today's Claude Code and OpenCode tokens, all sessions and subagents together, such as `5.8M`. It counts input, output (and reasoning) and prompt-cache writes and reads, so it runs high. Updates every `interval_s`. With the [notch](#notch) head on, the count also shows left of the notch. |
+| `tokens` (default) | Today's Claude Code and OpenCode tokens, all sessions and subagents together, such as `5.8M`. It counts input, output (and reasoning) and prompt-cache writes and reads, so it runs high. Updates every `interval_s`. With the [notch](#notch-head) head on, the count also shows left of the notch. |
 | `clock` | The time in grey, and a line along the bottom that fills as the hour passes. Updates as each minute starts. |
 
 ```toml
@@ -491,7 +526,7 @@ entries, and copies messages into forked sessions). After the first pass it read
 only what was added since. OpenCode tokens are counted as each model step finishes,
 from the agentbar OpenCode plugin, and the day's total is kept across daemon
 restarts; steps that finish while the daemon isn't running aren't counted. The
-[menubar](#menubar) and [notch](#notch) dropdown breaks the count down by kind. An
+[dropdown](#the-dropdown) breaks the count down by kind. An
 OpenCode plugin installed before that breakdown sends only totals, which show as
 "Not broken down" until `agentbar install` refreshes it. Tokens counted before the
 refresh stay that way for the rest of the day.
