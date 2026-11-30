@@ -56,3 +56,53 @@ def test_opencode_plugin_leaves_other_files_alone(tmp_path):
         install_opencode_plugin(tmp_path)
     assert uninstall_opencode_plugin(tmp_path) is None
     assert other.read_text() == "export default {}\n"
+
+
+def test_skills_install_replace_and_uninstall(tmp_path):
+    from agentbar.install import SKILL_MARKER, install_skills, uninstall_skills
+
+    root = tmp_path / "skills"
+    (target,) = install_skills(root)
+    assert target == root / "agentbar-icon"
+    body = (target / "SKILL.md").read_text()
+    assert body.startswith("---\nname: agentbar icon\ndescription: ") and SKILL_MARKER in body
+    assert install_skills(root) == [target]  # replaces our own copy
+    assert sorted(p.name for p in root.iterdir()) == ["agentbar-icon"]  # no temp dir left
+    assert uninstall_skills(root) == [target] and not target.exists()
+    assert uninstall_skills(root) == []
+
+
+def test_skills_leave_a_skill_of_the_same_name_alone(tmp_path):
+    from agentbar.install import install_skills, uninstall_skills
+
+    theirs = tmp_path / "agentbar-icon"
+    theirs.mkdir()
+    (theirs / "SKILL.md").write_text("---\nname: mine\n---\n")
+    with pytest.raises(SystemExit):
+        install_skills(tmp_path)
+    assert uninstall_skills(tmp_path) == []
+    assert (theirs / "SKILL.md").read_text() == "---\nname: mine\n---\n"
+
+
+def test_install_puts_one_copy_of_the_skill_where_both_harnesses_find_it(tmp_path, monkeypatch):
+    from agentbar import cli, install
+
+    monkeypatch.setattr(install, "install_opencode_plugin", lambda d: d / "agentbar.ts")
+    claude = tmp_path / "home" / ".claude" / "skills"
+    opencode = tmp_path / "opencode" / "skills"
+    args = ["--claude-skills", str(claude), "--opencode-skills", str(opencode), "--no-agent"]
+
+    # OpenCode only, no Claude Code here: OpenCode's own folder.
+    assert cli.main(["install", "--harness", "opencode", *args]) == 0
+    assert (opencode / "agentbar-icon").is_dir() and not claude.exists()
+    # Claude Code arrives: the copy moves to ~/.claude/skills, which OpenCode reads too.
+    claude.parent.mkdir(parents=True)
+    assert cli.main(["install", "--harness", "opencode", *args]) == 0
+    assert (claude / "agentbar-icon").is_dir() and not (opencode / "agentbar-icon").exists()
+    # Uninstalling one harness keeps it for the other; uninstalling both removes it.
+    monkeypatch.setattr(install, "uninstall_opencode_plugin", lambda d: None)
+    monkeypatch.setattr(install, "uninstall_hooks", lambda p: None)
+    assert cli.main(["uninstall", "--harness", "opencode", *args]) == 0
+    assert (claude / "agentbar-icon").is_dir()
+    assert cli.main(["uninstall", *args]) == 0
+    assert not (claude / "agentbar-icon").exists()

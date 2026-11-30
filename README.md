@@ -89,6 +89,9 @@ Re-running it is safe.
   `~/.claude/settings.json`. `install` backs the file up first
   (`settings.json.agentbar-backup-<time>`) and leaves other hooks untouched. Hooks
   take effect in new Claude Code sessions.
+- **The `agentbar-icon` skill** (for [project icons](#project-icons)): one copy, in
+  `~/.claude/skills` when Claude Code is here (OpenCode reads that folder too), else
+  in `~/.config/opencode/skills`. It won't overwrite a skill of yours with that name.
 - **OpenCode** (found if `opencode` is on your PATH or `~/.config/opencode`
   exists): the plugin file `~/.config/opencode/plugins/agentbar.ts`. OpenCode
   loads it by itself, with no restart, for every project. Nothing else in your
@@ -413,7 +416,24 @@ refresh_s = 60.0
 ### Project icons
 
 Give a project a small pixel icon instead of its 4-character label. Draw it with
-`#` (lit) and `.` (off), at most 18 wide and 8 tall:
+`#` (lit) and `.` (off), at most 18 wide and 8 tall.
+
+The easiest way is to ask your agent: `agentbar install` adds an **`agentbar-icon`
+skill** that Claude Code and OpenCode both pick up. Ask for "an agentbar icon for this
+project" and the agent asks what it should show, draws it, shows you a preview, and
+saves it once you're happy.
+
+Or use the `agentbar icon` command yourself:
+
+```sh
+agentbar icon preview icon.txt          # check a mask and see it on a tile (or pipe it in)
+agentbar icon set ~/src/my-app icon.txt # save it for that folder; restarts the daemon
+agentbar icon list                      # the icons you have
+agentbar icon remove ~/src/my-app       # back to the label
+```
+
+`set` and `remove` change only that folder's entry in the config, back the file up
+first, and refuse an edit that wouldn't load. The entry they write looks like this:
 
 ```toml
 [projects."~/src/twack/busy-agent-bar"]
@@ -430,7 +450,7 @@ icon = """
 The icon applies to sessions started in that folder or any folder under it. If
 several entries match, the deepest folder wins. It's drawn in the session's state
 colour, like the label, so it still blinks amber when the session needs you.
-Restart the daemon after editing the config: `launchctl kickstart -k
+If you edit the config by hand, restart the daemon afterwards: `launchctl kickstart -k
 gui/$(id -u)/com.agentbar.daemon`.
 
 ### Plugin

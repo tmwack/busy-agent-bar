@@ -1,5 +1,5 @@
-"""Install/uninstall the harness integrations (Claude Code hooks, the OpenCode plugin)
-and the launchd agent."""
+"""Install/uninstall the harness integrations (Claude Code hooks, the OpenCode plugin),
+the agentbar-icon skill, and the launchd agent."""
 
 from __future__ import annotations
 
@@ -20,6 +20,12 @@ CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
 OPENCODE_PLUGINS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode" / "plugins"
 OPENCODE_PLUGIN_FILE = "agentbar.ts"
 OPENCODE_MARKER = "agentbar-opencode-plugin"
+# Skills: OpenCode also reads ~/.claude/skills, so one copy there serves both harnesses;
+# without Claude Code it goes in OpenCode's own folder. Never both: same id, two copies.
+CLAUDE_SKILLS = Path.home() / ".claude" / "skills"
+OPENCODE_SKILLS = OPENCODE_PLUGINS.parent / "skills"
+SKILLS = ("agentbar-icon",)
+SKILL_MARKER = "agentbar-skill"
 HARNESSES = ("claude", "opencode")
 LAUNCHD_LABEL = "com.agentbar.daemon"
 LAUNCHD_PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
@@ -146,6 +152,43 @@ def uninstall_opencode_plugin(plugins_dir: Path = OPENCODE_PLUGINS) -> Path | No
     return target
 
 
+def _ours(skill_dir: Path) -> bool:
+    entry = skill_dir / "SKILL.md"
+    return entry.is_file() and SKILL_MARKER in entry.read_text(errors="replace")
+
+
+def install_skills(root: Path) -> list[Path]:
+    """Copy agentbar's skills into a skills folder (replacing older copies of ours).
+    Refuses to overwrite a skill of the same name that isn't agentbar's."""
+    installed = []
+    for name in SKILLS:
+        target = root / name
+        if target.exists() and not _ours(target):
+            raise SystemExit(f"{target} exists and isn't agentbar's skill; move it away first")
+        source = resources.files("agentbar").joinpath("skills", name)
+        tmp = root / f".{name}.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        for item in source.iterdir():
+            if item.is_file():
+                (tmp / item.name).write_bytes(item.read_bytes())
+        shutil.rmtree(target, ignore_errors=True)
+        tmp.rename(target)
+        installed.append(target)
+    return installed
+
+
+def uninstall_skills(root: Path) -> list[Path]:
+    """Remove agentbar's skills from a skills folder; returns those removed."""
+    removed = []
+    for name in SKILLS:
+        target = root / name
+        if _ours(target):
+            shutil.rmtree(target)
+            removed.append(target)
+    return removed
+
+
 def _launchctl(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
 
@@ -167,6 +210,14 @@ def install_agent() -> None:
     result = _launchctl("bootstrap", domain, str(LAUNCHD_PLIST))
     if result.returncode != 0:
         raise SystemExit(f"launchctl bootstrap failed: {result.stderr.strip()}")
+
+
+def restart_agent() -> bool:
+    """Restart the launchd agent so it rereads its config. False if it isn't loaded."""
+    target = f"gui/{os.getuid()}/{LAUNCHD_LABEL}"
+    if _launchctl("print", target).returncode != 0:
+        return False
+    return _launchctl("kickstart", "-k", target).returncode == 0
 
 
 def uninstall_agent() -> None:
