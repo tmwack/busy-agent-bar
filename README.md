@@ -1,15 +1,35 @@
 # agentbar
 
-Shows coding-agent session state for [Claude Code](https://code.claude.com) and
-[OpenCode](https://opencode.ai) sessions, side by side: on a BUSY Bar, in the macOS
-menubar, beside the MacBook notch, or any mix of those. The core is harness-agnostic.
+Shows what your coding agents are doing (working, waiting for you, or done) at a
+glance, without switching to the terminal.
 
-![Demo](docs/demo.gif)
+**Where it shows**, in any mix (`[output] heads` in the [config](#config)):
+
+- **[BUSY Bar](#reading-the-bar):** a tile per session on the bar's LED front display,
+  up to three, with a square for each subagent.
+
+  ![agentbar demo on a BUSY Bar: session tiles going through working, needs input, done and idle](docs/demo.gif)
+
+- **[Notch](#notch):** a glyph per session in a black "ear" that makes the MacBook
+  notch look wider, with today's token count on the other side.
+
+  ![The notch on a MacBook Air, widened by agentbar's black ears: today's token count, 5.3M, on the left, and one working session on the right](docs/notch.jpg)
+
+- **[Menubar](#menubar):** a glyph per session in the macOS menubar.
+
+The notch and the menubar both open a dropdown that lists every session, its
+subagents, and today's tokens by kind.
+
+**Which agents:**
+
+- **[Claude Code](https://code.claude.com)**, through its hooks.
+- **[OpenCode](https://opencode.ai)** 2.x, through a server plugin.
+
+Both can run at once. The core is harness-agnostic, so others can be added (see
+[Adding a harness](#adding-a-harness)).
 
 ## Features
 
-- **One tile per Claude Code or OpenCode session**, up to three, on the bar's front display.
-  The rest of the display stays free for other apps.
 - **Four states at a glance**, told apart by colour and motion, not colour
   alone:
   - needs input: amber, blinking
@@ -25,11 +45,8 @@ menubar, beside the MacBook notch, or any mix of those. The core is harness-agno
 - **Only sessions you're using:** a session appears after its first prompt.
   Claude Code's spare background processes stay off the bar.
 - **Steps aside for the BUSY timer** and comes back when it ends.
-- **Menubar mode:** the same sessions as coloured glyphs in the macOS menubar,
-  instead of the bar or next to it, with a dropdown that lists every session
-  and its subagents. See [Menubar](#menubar).
-- **Notch mode:** the glyphs in a black "ear" that makes the MacBook notch look
-  wider. See [Notch](#notch).
+- **Project icons:** a small pixel icon in place of a project's label; ask your agent
+  to draw one with the `agentbar-icon` skill. See [Project icons](#project-icons).
 - **Hands-off:** runs as a launchd agent. It adds Claude Code hooks without
   touching your other hooks, and drops a single plugin file into OpenCode's
   plugins folder.
