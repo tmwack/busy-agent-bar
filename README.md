@@ -278,9 +278,28 @@ states. With no sessions, the item shows a dim `◌`.
 
 Click the item for a dropdown: each session's label, state, how long it has been in
 it, its folder (and name, if set) and harness, then its subagents, indented. Below
-those are the [plugin](#plugin) area as text (such as `Tokens today: 5.8M`, the
-time, or your command's output; its error if it failed), and the bar's status when
-the bar is in use too.
+those are the [plugin](#plugin) area as text (the time, or your command's output;
+its error if it failed), today's tokens, and the bar's status when the bar is in use
+too.
+
+Hover over `Tokens today: 55M` for a breakdown:
+
+```
+Cache reads: 53M (98%)
+Cache writes: 791k (1.4%)
+Output: 332k (0.6%)
+Fresh input: 2.6k (<0.1%)
+────
+Claude Code: 51M
+OpenCode: 4.0M
+────
+Cache reads are the conversation so far, re-read on every turn
+```
+
+Cache reads are nearly all of a typical day: every turn re-reads the cached
+conversation. They are billed at a small fraction of the input price, so the big
+number is mostly cheap tokens; on a subscription it isn't a bill at all. The counts
+are tokens only; agentbar doesn't price them.
 
 `agentbar demo` plays in the menubar too.
 
@@ -302,6 +321,8 @@ On a MacBook with a notch, agentbar can draw the glyphs in a black "ear" on the
 right of the notch, so the notch looks wider. It's a window above the menubar, not
 a status item, so it sits right next to the notch. The black covers the notch too,
 a little wider and as deep as the menubar, so there's no seam where the two meet:
+
+![The notch on a MacBook Air, widened by agentbar's black ears: today's token count, 5.3M, on the left, and one working session, a green half-filled circle labelled "as", on the right](docs/notch.jpg)
 
 ```toml
 [output]
@@ -430,7 +451,11 @@ each message once (Claude Code repeats a message's usage across several transcri
 entries, and copies messages into forked sessions). After the first pass it reads
 only what was added since. OpenCode tokens are counted as each model step finishes,
 from the agentbar OpenCode plugin, and the day's total is kept across daemon
-restarts; steps that finish while the daemon isn't running aren't counted.
+restarts; steps that finish while the daemon isn't running aren't counted. The
+[menubar](#menubar) and [notch](#notch) dropdown breaks the count down by kind. An
+OpenCode plugin installed before that breakdown sends only totals, which show as
+"Not broken down" until `agentbar install` refreshes it. Tokens counted before the
+refresh stay that way for the rest of the day.
 
 To show something else, give a command. agentbar runs it every `interval_s` seconds
 and draws what it prints in place of the built-in:

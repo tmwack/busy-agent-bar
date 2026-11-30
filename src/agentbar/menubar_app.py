@@ -44,7 +44,7 @@ from Foundation import (
 from PyObjCTools import AppHelper
 
 from .config import MenubarConfig
-from .menubar import EMPTY_GLYPH, GLYPHS, Run, Snapshot, Title, menu_lines, title_runs
+from .menubar import EMPTY_GLYPH, GLYPHS, MenuLine, Run, Snapshot, Title, menu_lines, title_runs
 from .model import AgentState
 
 log = logging.getLogger(__name__)
@@ -106,7 +106,12 @@ def glyph_image(state: AgentState, colors: dict[AgentState, str]):
 def fill_menu(menu, snap: Snapshot, colors: dict[AgentState, str]) -> None:
     """The dropdown for snap, with ages as of now."""
     menu.removeAllItems()
-    for line in menu_lines(snap, time.time()):
+    add_lines(menu, menu_lines(snap, time.time()), colors)
+
+
+def add_lines(menu, lines: list[MenuLine | None] | tuple[MenuLine | None, ...], colors: dict[AgentState, str]) -> None:
+    """Menu items for lines; a line with a submenu gets one, built the same way."""
+    for line in lines:
         if line is None:
             menu.addItem_(NSMenuItem.separatorItem())
             continue
@@ -115,6 +120,11 @@ def fill_menu(menu, snap: Snapshot, colors: dict[AgentState, str]) -> None:
             item.setImage_(glyph_image(line.state, colors))
         item.setIndentationLevel_(line.indent)
         item.setEnabled_(True)  # no action: shown as normal text, clicking does nothing
+        if line.submenu:
+            submenu = NSMenu.alloc().initWithTitle_(line.text)
+            submenu.setAutoenablesItems_(False)
+            add_lines(submenu, line.submenu, colors)
+            item.setSubmenu_(submenu)
         menu.addItem_(item)
 
 

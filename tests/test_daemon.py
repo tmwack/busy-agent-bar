@@ -180,3 +180,55 @@ def test_tokens_builtin_adds_opencode_tokens_for_the_bar_and_the_notch(tmp_path,
     asyncio.run(go())
     assert [e["text"] for e in d._plugin_elements.values()] == ["5.8M"]
     assert d._plugin_notch == plugin.tokens_notch(5_800_000)
+
+
+def count_once(d):
+    async def go():
+        task = asyncio.ensure_future(d._count_tokens())
+        await asyncio.sleep(0.2)
+        d.stop()
+        await task
+
+    asyncio.run(go())
+
+
+def test_usage_is_counted_for_the_dropdown_without_the_tokens_plugin(tmp_path, monkeypatch):
+    from agentbar import usage
+
+    monkeypatch.setattr(usage, "PROJECTS_DIR", tmp_path)  # no Claude Code transcripts
+    d = Daemon(Config(plugin=PluginConfig(builtin="clock")), [FakeHead("notch")])
+    kinds = {"input": 1, "output": 2, "reasoning": 3, "cache_read": 40, "cache_write": 4}
+    handle(d, {"v": 1, "type": "usage", "source": "opencode", "ts": time.time(), "tokens": 50, "kinds": kinds})
+    count_once(d)
+    assert d.usage == usage.UsageSummary(opencode=usage.Tokens(input=1, output=5, cache_write=4, cache_read=40))
+
+
+def test_no_separate_count_when_the_tokens_plugin_counts_or_nothing_shows_it():
+    for cfg, heads in (
+        (Config(plugin=PluginConfig(builtin="tokens")), [FakeHead("notch")]),  # the plugin counts
+        (Config(plugin=PluginConfig(builtin="clock")), [FakeHead("busybar")]),  # no dropdown to show it
+    ):
+        d = Daemon(cfg, heads)
+        asyncio.run(asyncio.wait_for(d._count_tokens(), 1))  # returns at once
+        assert d.usage is None and d._claude_tokens is None
+
+
+def test_tokens_plugin_keeps_the_breakdown_and_frames_carry_it(tmp_path, monkeypatch):
+    from agentbar import usage
+
+    monkeypatch.setattr(usage, "PROJECTS_DIR", tmp_path)
+    notch = FakeHead("notch")
+    d = Daemon(Config(plugin=PluginConfig(builtin="tokens")), [notch])
+    d.opencode_tokens.add(10, time.time(), {"cache_read": 10})
+
+    async def go():
+        task = asyncio.ensure_future(d._run_plugin())
+        await asyncio.sleep(0.2)
+        d.stop()
+        await task
+
+    asyncio.run(go())
+    assert d.usage.all == usage.Tokens(cache_read=10)
+    d._stop.clear()
+    render_once(d)
+    assert notch.frames[-1].usage == d.usage

@@ -17,6 +17,8 @@ from datetime import datetime
 from busylib.exceptions import BusyBarError
 from busylib.types import DisplayElements
 
+from .usage import compact
+
 FIRST_ID = 900  # above every tile id (100..399)
 MAX_ELEMENTS = 20
 HEIGHT = 16
@@ -120,15 +122,6 @@ def clock_output(now: datetime, width: int) -> str:
         {"type": "rectangle", "x": 0, "y": 14, "width": fill, "height": 1, "fill_colors": [CLOCK_LINE_COLOR]},
     ]
     return json.dumps({"elements": elements})
-
-
-def compact(n: int) -> str:
-    """A count in at most 4 characters, to fit 16 px in the small font: 812, 8.1k, 812k, 5.8M, 12M."""
-    for size, suffix in ((10**9, "B"), (10**6, "M"), (10**3, "k")):
-        if n >= size:
-            value = n / size  # truncated, not rounded: never overstates, and 9999 stays "9.9k"
-            return f"{int(value * 10) / 10:.1f}{suffix}" if value < 10 else f"{int(value)}{suffix}"
-    return str(n)
 
 
 def tokens_notch(total: int) -> str:

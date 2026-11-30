@@ -9,6 +9,7 @@ from typing import Protocol
 from . import layout
 from .config import Config
 from .model import Session
+from .usage import UsageSummary
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Frame:
     bar: dict | None = None  # the BUSY Bar head's status; None without one
     demo: bool = False
     plugin_notch: str | None = None  # the plugin's short text for the notch's left ear, if it has one
+    usage: UsageSummary | None = None  # today's tokens by kind, for the dropdown; None until counted
 
 
 class Head(Protocol):
