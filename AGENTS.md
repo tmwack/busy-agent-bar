@@ -26,8 +26,14 @@ notes.
   OpenCode events come from a server plugin, not the OpenCode service's
   `/api/event` stream read by the daemon: the plugin is the documented
   extension point and keeps the daemon's socket protocol unchanged. OpenCode
-  tiles are labelled by project folder, never by session title, because
-  OpenCode auto-titles every session (Tyler, 2026-11-29).
+  tiles are labelled by project folder, not by OpenCode's auto-generated
+  session titles (Tyler, 2026-11-29), until you rename the session yourself:
+  then your title labels the tile, as `/rename` does for Claude Code (Tyler,
+  2026-11-30). The session doesn't record where its title came from
+  (`metadata` stays null), so the plugin's `title` hook, which runs as each
+  auto-title starts, tells the daemon (`session.title.generating`), and the
+  registry ignores the rename that follows. The mark lives in the daemon, not
+  the plugin, because several plugin instances may forward the events.
 - **Where it runs:** a Python daemon on the same Mac as the harnesses, drawing
   through the bar's local HTTP API. Not an on-device JS app (that runtime is
   still WIP). Not a bsbctl plugin (bsbctl is Go-only).
@@ -66,7 +72,8 @@ notes.
   instead isn't an option: a session you're using can also run under the
   daemon's `--bg-pty-host`. `agentbar status` still lists hidden sessions.
 - **Tile label:** 4 characters: initials of the session title (set with
-  `--name` or `/rename`), else of the cwd basename. Words split on `-`, `_`,
+  `--name` or `/rename` in Claude Code, or by renaming an OpenCode session),
+  else of the cwd basename. Words split on `-`, `_`,
   spaces and case changes; missing characters are `-`. `busy-agent-bar` →
   `bab-`, `istari-rfc-equivalency` → `ire-`, `mcpTenancy` → `mt--`,
   `agentbar` → `a---`. Drawn in the `condensed` font at `y = 0`, so letters
@@ -202,10 +209,10 @@ OpenCode events ─> agentbar.ts plugin ───┘                            
 | File | Role |
 | --- | --- |
 | `src/agentbar/hook.py` | Forwarder run by every hook. Stdlib only, prints nothing, always exits 0. Sends top-level scalar fields, plus each top-level list's length as `<key>_len`. `--resolve-pid` finds the harness PID (nearest non-shell ancestor, one `ps` call). |
-| `src/agentbar/opencode_plugin.ts` | OpenCode server plugin, installed as `~/.config/opencode/plugins/agentbar.ts`. Dependency-free, never throws. Subscribes to the event types it needs, resolves each session's root and subagent (child session) with `ctx.session.get` plus a cache, and sends one JSON line per event to the socket. Model steps' tokens go as separate `usage` messages, with the total in `tokens` and the breakdown in `kinds` (`input`, `output`, `reasoning`, `cache_read`, `cache_write`). Every message carries the OpenCode `event_id`. |
+| `src/agentbar/opencode_plugin.ts` | OpenCode server plugin, installed as `~/.config/opencode/plugins/agentbar.ts`. Dependency-free, never throws. Subscribes to the event types it needs, resolves each session's root and subagent (child session) with `ctx.session.get` plus a cache, and sends one JSON line per event to the socket. Model steps' tokens go as separate `usage` messages, with the total in `tokens` and the breakdown in `kinds` (`input`, `output`, `reasoning`, `cache_read`, `cache_write`). Every message carries the OpenCode `event_id`. Its `title` session hook sends `session.title.generating` as each auto-title starts, and returns at once. |
 | `src/agentbar/adapters/` | Per-harness `normalize(payload, ts, pid) -> AgentEvent`: `claude_code.py`, `opencode.py`. Register new ones in `__init__.py`. |
 | `src/agentbar/model.py` | `AgentState` (its int value is tile priority), `AgentEvent`, `Session`, `Agent` (a subagent inside a session). `Session.top_state` is the most active state of the session and its agents. |
-| `src/agentbar/registry.py` | Applies events; ignores out-of-order state events; decays DONE→IDLE; drops sessions whose PID died (TTL if no PID is known). Events with an `agent_id` change that agent only, never the session's state. |
+| `src/agentbar/registry.py` | Applies events; ignores out-of-order state events; decays DONE→IDLE; drops sessions whose PID died (TTL if no PID is known). Events with an `agent_id` change that agent only, never the session's state. A `renamed` event sets the title unless a `title_pending` event (OpenCode's auto-title) came less than `AUTO_TITLE_WINDOW_S` (5 min) before it. |
 | `src/agentbar/layout.py` | Pure function: sessions → draw-element dicts. `initials()` builds labels. Each element's `z_index` is its id. Element ids are `100*(slot+1)` plus an offset: `+0` bar, `+1` label, `+2`/`+3` end caps and `+4` bouncing segment while working, `+5` project icon (instead of the `+1` label), `+10`… agent squares, `+20`… each working agent's bright pixel. |
 | `src/agentbar/sink.py` | `BusyBarSink`: sends only changed elements; on 409 clears its tiles and retries every `busy_retry_s`. `LogSink` is used for `--dry-run`. |
 | `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Each tick builds one `Frame` and shows it on every head (`asyncio.gather`), then sleeps until the earliest animation period any head asks for. Full redraw every `refresh_s`. `run(install_signals=False)` when AppKit owns the main thread. Drops messages whose `event_id` it saw lately (`RecentIds`): OpenCode may load the plugin in several locations. `_update_usage()` counts today's tokens into `self.usage`; the tokens built-in calls it, and `_count_tokens` does when only a menubar / notch head needs them, so they never count twice. |
@@ -268,6 +275,8 @@ session directly under the root (OpenCode subagents are child sessions), and
 | `session.execution.succeeded` / `failed` / `interrupted` | DONE; a subagent's square ends |
 | `session.execution.interrupted` with reason `superseded` | no change (a new execution follows) |
 | `session.deleted`, `session.archived` | session removed; a subagent's square ends |
+| `session.title.generating` (sent by the plugin's `title` hook) | the next rename within 5 minutes is OpenCode's auto-title: ignored |
+| `session.renamed` | the session's title (and label), unless it's that auto-title; subagents' renames ignored |
 | `session.step.ended`, `session.compaction.ended` (and `failed`) | also a `usage` message with the step's tokens |
 
 Events from a grandchild keep the mapping and apply to the square they roll up
@@ -444,6 +453,12 @@ The plugin uses only `node:net`, `node:os` and `node:path`, and exports a plain
     and `subpath` that add up to the session's folder (project icons match on
     it), and that the task tool's subagents are child sessions with
     `parentID`.
+
+Checked live 2026-11-30 (OpenCode 2.4.3): the `title` hook runs before the
+auto-title's `session.renamed`, so an auto-title leaves the folder label, and
+renaming the session (`PATCH /api/session/{id}`) sets it. `opencode run
+--title` sets a title at creation, with no rename event; that title isn't
+picked up.
 
 ## Known gaps / next ideas
 

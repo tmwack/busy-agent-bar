@@ -9,6 +9,10 @@
 // just means the message is dropped. It needs no dependencies, so it can live as a
 // single file in ~/.config/opencode/plugins/.
 //
+// Titles: OpenCode auto-titles every session. The plugin's `title` hook runs as each
+// auto-title starts and tells the daemon (session.title.generating), so the daemon can
+// tell the rename that follows from one you make yourself; only yours labels the tile.
+//
 // Subagents are child sessions in OpenCode. The plugin resolves each session's root
 // (the session with no parent) and sends events from below it with `agent_id` set to
 // the child directly under the root, so the daemon draws them as that child's square.
@@ -21,6 +25,7 @@ const EVENT_TYPES = [
   "session.created",
   "session.deleted",
   "session.archived",
+  "session.renamed",
   "session.execution.started",
   "session.execution.succeeded",
   "session.execution.failed",
@@ -179,10 +184,46 @@ export default {
         tool: type === "session.tool.called" ? (toolNames.get(data.id) ?? null) : null,
         action: type === "permission.asked" ? (data.action ?? null) : null,
         reason: type === "session.execution.interrupted" ? (data.reason ?? null) : null,
+        title: type === "session.renamed" && typeof data.title === "string" ? data.title : null,
       }
       if (type === "session.deleted" || type === "session.archived") sessions.delete(sessionID)
       queue = queue.then(() => send({ v: 1, type: "event", source: "opencode", ts, event_id: eventID, pid: null, payload }))
     }
+
+    // OpenCode is about to auto-title a session. Returns at once: the hook must never hold
+    // up title generation. A subagent's title is no use (its square has no label).
+    const onTitle = (event: any) => {
+      const sessionID = event?.sessionID
+      if (typeof sessionID !== "string") return
+      void (async () => {
+        try {
+          const where = await resolve(sessionID)
+          if (where.agentID) return
+          const payload: Message = {
+            event: "session.title.generating",
+            session_id: where.root,
+            origin_id: sessionID,
+            agent_id: null,
+            agent_type: null,
+            cwd: where.cwd ?? null,
+          }
+          queue = queue.then(() => send({ v: 1, type: "event", source: "opencode", ts: Date.now() / 1000, pid: null, payload }))
+        } catch {
+          // a missed mark only means OpenCode's own title may label the tile
+        }
+      })()
+    }
+    let titleHook: { dispose(): Promise<void> } | undefined
+    let unloaded = false
+    void (async () => {
+      try {
+        const registration = await ctx.session.hook("title", onTitle)
+        if (unloaded) void registration.dispose().catch(() => {})
+        else titleHook = registration
+      } catch {
+        // no title hook: auto-titles count as renames, so they'd label tiles
+      }
+    })()
 
     const controller = new AbortController()
     void (async () => {
@@ -198,6 +239,10 @@ export default {
         // aborted on unload, or the stream failed; agentbar must never break OpenCode
       }
     })()
-    return () => controller.abort()
+    return () => {
+      unloaded = true
+      controller.abort()
+      void titleHook?.dispose().catch(() => {})
+    }
   },
 }

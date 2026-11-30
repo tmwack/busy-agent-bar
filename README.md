@@ -20,7 +20,8 @@ menubar, beside the MacBook notch, or any mix of those. The core is harness-agno
   while the agent works, blinks amber when the agent needs you, and pulses
   once when the agent finishes.
 - **Readable labels:** the initials of the session name (Claude Code's
-  `claude --name` or `/rename`), or of the project folder (always, for OpenCode).
+  `claude --name` or `/rename`, or a name you give an OpenCode session), or of
+  the project folder.
 - **Only sessions you're using:** a session appears after its first prompt.
   Claude Code's spare background processes stay off the bar.
 - **Steps aside for the BUSY timer** and comes back when it ends.
@@ -198,7 +199,8 @@ square over a still green bar. A subagent at a permission prompt turns its squar
 and the label amber and blinking, whatever the session itself is doing.
 
 The label is the initials of the session's name, set with `claude --name` or
-`/rename`. Unnamed sessions use the project folder (cwd basename) instead.
+`/rename` in Claude Code, or by renaming the session in OpenCode. Unnamed sessions
+use the project folder (cwd basename) instead.
 Words are split on `-`, `_`, spaces and case changes, and missing characters
 are filled with `-`:
 
@@ -557,8 +559,12 @@ OpenCode runs subagents as child sessions. The plugin resolves each child to its
 root session, so a subagent shows as a square on its parent's tile, and the square
 goes when the child session's run ends.
 
-OpenCode titles every session automatically, so its tiles are always labelled by
-project folder.
+OpenCode titles every session automatically. Those titles don't label tiles, which
+stay labelled by project folder, until you rename the session yourself; then your
+name labels it, as `/rename` does in Claude Code. The plugin learns when OpenCode
+starts an auto-title and the daemon skips the rename that follows; any other rename
+is yours. A title given when the session is created (`opencode run --title`) isn't
+picked up.
 
 Liveness: OpenCode sessions live in its background service, not in one process
 each, and closing the TUI doesn't end them. A tile goes when the session is deleted
