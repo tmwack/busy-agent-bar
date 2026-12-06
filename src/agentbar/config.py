@@ -110,7 +110,7 @@ class NotchConfig:
 
     # Points right of the notch, padding included. The ear covers whatever menubar
     # items sit there; beyond it labels go first, then the least active sessions ("+N").
-    max_width: float = 110.0
+    max_width: float = 175.0  # room for 3 labelled sessions (bab1 bab2 bab3: 174 pt)
     max_sessions: int = 3  # the rest show as "+N"
     name_chars: int = 4  # label length: the bar's initials, without the "-" padding
     show_idle: bool = True
