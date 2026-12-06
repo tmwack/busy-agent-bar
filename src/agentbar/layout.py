@@ -16,9 +16,12 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
+from typing import TypeVar
 
 from .config import LayoutConfig
 from .model import Agent, AgentState, Session
+
+T = TypeVar("T")
 
 FRONT_WIDTH = 72
 FRONT_HEIGHT = 16
@@ -55,13 +58,19 @@ def initials(name: str, n: int) -> str:
     return "".join(w[0] for w in WORD.findall(name))[:n].lower().ljust(n, "-")
 
 
-def icon_for(s: Session, cfg: LayoutConfig) -> tuple[str, ...] | None:
-    """The icon of the deepest configured project folder that holds the session's cwd."""
+def project_value(s: Session, by_folder: dict[str, T]) -> T | None:
+    """The value of the deepest configured project folder that holds the session's cwd
+    (an icon for the bar, an emoji for the notch)."""
     cwd = os.path.normpath(s.cwd) if s.cwd else None
     if not cwd:
         return None
-    matches = [p for p in cfg.icons if cwd == p or cwd.startswith(p.rstrip("/") + "/")]
-    return cfg.icons[max(matches, key=len)] if matches else None
+    matches = [p for p in by_folder if cwd == p or cwd.startswith(p.rstrip("/") + "/")]
+    return by_folder[max(matches, key=len)] if matches else None
+
+
+def icon_for(s: Session, cfg: LayoutConfig) -> tuple[str, ...] | None:
+    """The icon of the deepest configured project folder that holds the session's cwd."""
+    return project_value(s, cfg.icons)
 
 
 def xpm(rows: tuple[str, ...], color: str) -> str:

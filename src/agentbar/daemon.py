@@ -44,6 +44,31 @@ FRAME_SLACK_S = 0.01  # wake just after a frame boundary, never just before it
 PLUGIN_TEXT_WIDTH = 16
 
 
+class HeadRunner:
+    """Shows frames on one head, one at a time, newest first. The render loop never waits
+    for a head, so a slow one (the bar's HTTP draws, up to its 2 s timeout) can't hold up
+    another's animation; while a head is busy, only the latest frame waits for it."""
+
+    def __init__(self, head) -> None:
+        self.head = head
+        self._frame = None
+        self._ready = asyncio.Event()
+
+    def offer(self, frame) -> None:
+        self._frame = frame  # replaces a frame the head hasn't started on
+        self._ready.set()
+
+    async def run(self) -> None:
+        while True:
+            await self._ready.wait()
+            self._ready.clear()
+            frame, self._frame = self._frame, None
+            try:
+                await self.head.show(frame)
+            except Exception:  # one head failing must not stop the others
+                log.exception("%s head failed to show a frame", self.head.name)
+
+
 class RecentIds:
     """Event ids seen lately. OpenCode may load the plugin in more than one location,
     and each instance can forward the same server event; the daemon applies it once."""
@@ -352,6 +377,16 @@ class Daemon:
             self.opencode_tokens.add(int(tokens), float(msg.get("ts") or time.time()), msg.get("kinds"))
 
     async def _render_loop(self) -> None:
+        runners = [HeadRunner(head) for head in self.heads]
+        tasks = [asyncio.ensure_future(runner.run()) for runner in runners]
+        try:
+            await self._render_frames(runners)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _render_frames(self, runners: list[HeadRunner]) -> None:
         timing = self.cfg.timing
         half = timing.blink_period_s / 2
         step = timing.shimmer_step_s
@@ -383,8 +418,10 @@ class Daemon:
                 demo=self._demo is not None,
                 plugin_notch=self._plugin_notch,
                 usage=self.usage,
+                mono=mono,
             )
-            await asyncio.gather(*(head.show(frame) for head in self.heads))
+            for runner in runners:
+                runner.offer(frame)
             periods = [p for head in self.heads for p in head.periods(sessions)]
             timeout = min([next_boundary(mono, p) for p in periods], default=1.0)
             await self._sleep(timeout)

@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tomllib
+import unicodedata
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -116,9 +117,14 @@ class NotchConfig:
     labels: bool = True  # false: glyphs only
     blink: bool = True  # needs input blinks (full / dim_alpha)
     dim_alpha: float = 0.3
+    spin: bool = True  # a working session's glyph turns: ◐ ◓ ◑ ◒
+    spin_step_s: float = 0.5  # seconds per quarter turn, so a turn every 2 s
     # State -> #RRGGBB. Unset states use system colours, which adapt to light and dark
     # mode; the bar's palette is tuned for its LEDs and too dark on screen.
     colors: dict[AgentState, str] = field(default_factory=dict)
+    # Project folder (absolute) -> emoji shown in place of the initials. From the
+    # [projects."<path>"] tables, not [notch].
+    emojis: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -150,8 +156,8 @@ def _apply(target: object, table: dict, section: str) -> None:
     for key, value in table.items():
         if key not in known:
             raise ValueError(f"unknown config key [{section}].{key}")
-        if key == "icons":
-            raise ValueError('icons go in [projects."<folder>"] tables, not [layout]')
+        if key in ("icons", "emojis"):
+            raise ValueError(f'{key} go in [projects."<folder>"] tables, not [{section}]')
         if key in ("colors", "text_colors"):
             for name, color in value.items():
                 if not HEX_COLOR.match(color):
@@ -159,6 +165,20 @@ def _apply(target: object, table: dict, section: str) -> None:
                 getattr(target, key)[AgentState[name.upper()]] = color
             continue
         setattr(target, key, value)
+
+
+EMOJI_MAX_CHARS = 16  # code points: room for ZWJ sequences, flags and skin tones
+
+
+def parse_emoji(value: object, where: str) -> str:
+    """A project's emoji: one short symbol, shown in the notch in place of the initials."""
+    text = value.strip() if isinstance(value, str) else ""
+    # Zero-width joiners, tags and variation selectors are part of many emoji (👩‍💻, flags),
+    # so only controls, unassigned code points and whitespace are refused.
+    bad = any(c.isspace() or unicodedata.category(c) in ("Cc", "Cs", "Co", "Cn") for c in text)
+    if not text or len(text) > EMOJI_MAX_CHARS or bad:
+        raise ValueError(f"{where}.emoji must be one emoji (or a few characters), with no spaces")
+    return text
 
 
 def parse_icon(text: str, where: str, max_width: int) -> tuple[str, ...]:
@@ -181,12 +201,14 @@ def parse_icon(text: str, where: str, max_width: int) -> tuple[str, ...]:
 def _apply_projects(cfg: Config, projects: dict) -> None:
     for folder, table in projects.items():
         where = f'[projects."{folder}"]'
-        if not isinstance(table, dict) or set(table) - {"icon"}:
-            raise ValueError(f"{where} only supports the key 'icon'")
+        if not isinstance(table, dict) or set(table) - {"icon", "emoji"}:
+            raise ValueError(f"{where} only supports the keys 'icon' and 'emoji'")
+        # Not resolve(): sessions report their cwd as typed, symlinks and all.
+        key = os.path.normpath(os.path.expanduser(folder))
         if "icon" in table:
-            # Not resolve(): sessions report their cwd as typed, symlinks and all.
-            key = os.path.normpath(os.path.expanduser(folder))
             cfg.layout.icons[key] = parse_icon(str(table["icon"]), where, cfg.layout.tile_width)
+        if "emoji" in table:
+            cfg.notch.emojis[key] = parse_emoji(table["emoji"], where)
 
 
 def load(path: Path | None = None) -> Config:
@@ -209,6 +231,8 @@ def load(path: Path | None = None) -> Config:
         raise ValueError("[notch] max_sessions must be at least 1")
     if not isinstance(cfg.notch.max_width, (int, float)) or cfg.notch.max_width < 40:
         raise ValueError("[notch] max_width must be at least 40 (points)")
+    if not isinstance(cfg.notch.spin_step_s, (int, float)) or cfg.notch.spin_step_s < 0.1:
+        raise ValueError("[notch] spin_step_s must be at least 0.1 (seconds)")
     _apply_projects(cfg, data.get("projects", {}))  # after [layout], which sets tile_width
     if cfg.plugin.builtin not in BUILTIN_PLUGINS:
         raise ValueError(f"[plugin] builtin must be one of {', '.join(BUILTIN_PLUGINS)}")

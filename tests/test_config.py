@@ -114,3 +114,34 @@ def test_ragged_icon_rows_are_padded(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text('[projects."/w/p"]\nicon = """\n#\n###\n"""\n')
     assert load(path).layout.icons["/w/p"] == ("#..", "###")
+
+
+def test_project_emoji_and_spin_settings(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        "[notch]\nspin_step_s = 0.25\n"
+        '[projects."/w/p"]\nemoji = " 🦀 "\nicon = "#"\n'
+        '[projects."/w/q"]\nemoji = "👩‍💻"\n'
+    )
+    cfg = load(path)
+    assert cfg.notch.emojis == {"/w/p": "🦀", "/w/q": "👩‍💻"} and cfg.layout.icons == {"/w/p": ("#",)}
+    assert cfg.notch.spin_step_s == 0.25 and cfg.notch.spin
+
+
+@pytest.mark.parametrize(
+    ("toml", "message"),
+    [
+        ('[projects."/w/p"]\nemoji = ""\n', "must be one emoji"),
+        ('[projects."/w/p"]\nemoji = "two words"\n', "no spaces"),
+        ('[projects."/w/p"]\nemoji = 3\n', "must be one emoji"),
+        ('[projects."/w/p"]\nemoji = "a\\u0007"\n', "must be one emoji"),  # a control character
+        ('[projects."/w/p"]\ncolour = "red"\n', "only supports the keys 'icon' and 'emoji'"),
+        ("[notch]\nemojis = {}\n", r"emojis go in \[projects"),
+        ("[notch]\nspin_step_s = 0.05\n", "spin_step_s must be at least 0.1"),
+    ],
+)
+def test_bad_emoji_and_spin_settings(tmp_path, toml, message):
+    path = tmp_path / "config.toml"
+    path.write_text(toml)
+    with pytest.raises(ValueError, match=message):
+        load(path)

@@ -238,24 +238,32 @@ def _icon(args: argparse.Namespace) -> int:
         if args.icon_cmd == "preview":
             print(icons.preview(icons.mask(_read_mask(args.file))))
         elif args.icon_cmd == "list":
-            found = icons.icons(path)
+            found = icons.projects(path)
             if not found:
-                print(f"no project icons in {path}")
-            for folder, rows in found.items():
-                print(folder)
-                print(icons.preview(rows))
+                print(f"no project icons or emoji in {path}")
+            for folder, (rows, symbol) in found.items():
+                print(folder + (f"   emoji {symbol}" if symbol else ""))
+                if rows is not None:
+                    print(icons.preview(rows))
         elif args.icon_cmd == "set":
-            rows = icons.mask(_read_mask(args.file))
+            # An --emoji alone leaves the icon as it is; give a file (or -) to set both.
+            want_icon = args.file is not None or args.emoji is None
+            rows = icons.mask(_read_mask(args.file)) if want_icon else None
+            symbol = icons.emoji(args.emoji) if args.emoji is not None else None
             text = path.read_text() if path.exists() else ""
-            backup = icons.write_config(path, icons.set_icon(text, args.folder, rows))
-            print(icons.preview(rows))
-            saved = f"icon for {icons.folder_key(args.folder)} saved in {path}"
+            backup = icons.write_config(path, icons.set_project(text, args.folder, rows, symbol))
+            if rows is not None:
+                print(icons.preview(rows))
+            what = " and ".join(w for w, v in (("icon", rows), (f"emoji {symbol}", symbol)) if v is not None)
+            saved = f"{what} for {icons.folder_key(args.folder)} saved in {path}"
             print(saved + (f" (backup: {backup})" if backup else ""))
             _restart(args, "it")
         elif args.icon_cmd == "remove":
+            icon, emoji = (not args.emoji, not args.icon) if args.icon or args.emoji else (True, True)
             text = path.read_text() if path.exists() else ""
-            backup = icons.write_config(path, icons.remove_icon(text, args.folder))
-            print(f"icon for {icons.folder_key(args.folder)} removed from {path} (backup: {backup})")
+            backup = icons.write_config(path, icons.remove_project(text, args.folder, icon=icon, emoji=emoji))
+            what = "icon and emoji" if icon and emoji else ("icon" if icon else "emoji")
+            print(f"{what} for {icons.folder_key(args.folder)} removed from {path} (backup: {backup})")
             _restart(args, "the label again")
     except (ValueError, OSError) as exc:  # IconError is a ValueError, as are config errors
         print(f"agentbar icon: {exc}", file=sys.stderr)
@@ -296,19 +304,23 @@ def main(argv: list[str] | None = None) -> int:
     play.add_argument("--loop", action="store_true", help="repeat until Ctrl-C")
     play.set_defaults(fn=_demo)
 
-    icon = sub.add_parser("icon", help="preview, set, list or remove project icons (see the agentbar-icon skill)")
+    icon = sub.add_parser("icon", help="preview, set, list or remove project icons and emoji (agentbar-icon skill)")
     icon.add_argument("--config", type=Path, default=None, help="config file (default: ~/.config/agentbar/config.toml)")
     icon_sub = icon.add_subparsers(dest="icon_cmd", required=True)
     mask_help = "file with the icon's rows of # and . (default or -: stdin)"
     p = icon_sub.add_parser("preview", help="check an icon and show it on a tile")
     p.add_argument("file", nargs="?", help=mask_help)
-    p = icon_sub.add_parser("set", help="give a project folder (and the folders below it) an icon")
+    p = icon_sub.add_parser("set", help="give a project folder (and the folders below it) an icon and/or emoji")
     p.add_argument("folder")
-    p.add_argument("file", nargs="?", help=mask_help)
+    p.add_argument("file", nargs="?", help=mask_help + "; with --emoji alone, the icon is left as it is")
+    p.add_argument("--emoji", help="an emoji for the notch, in place of the initials")
     p.add_argument("--no-restart", action="store_true", help="don't restart the daemon")
-    icon_sub.add_parser("list", help="show the configured icons")
-    p = icon_sub.add_parser("remove", help="remove a folder's icon")
+    icon_sub.add_parser("list", help="show the configured icons and emoji")
+    p = icon_sub.add_parser("remove", help="remove a folder's icon and emoji (or just one)")
     p.add_argument("folder")
+    only = p.add_mutually_exclusive_group()
+    only.add_argument("--icon", action="store_true", help="remove only the icon")
+    only.add_argument("--emoji", action="store_true", help="remove only the emoji")
     p.add_argument("--no-restart", action="store_true", help="don't restart the daemon")
     icon.set_defaults(fn=_icon)
 

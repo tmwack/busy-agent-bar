@@ -189,7 +189,7 @@ def test_head_publishes_only_changes_and_asks_for_blink_frames():
     asyncio.run(go())
     assert [p.title.items[0].dim for p in published] == [False, True, True]
     assert head.periods(sessions) == [Config().timing.blink_period_s / 2]
-    assert head.periods([sess("p", S.WORKING)]) == []
+    assert head.periods([sess("p", S.DONE)]) == []  # nothing moves: no frames
     assert head.status() == {"shown": 1}
 
 
@@ -304,3 +304,49 @@ def test_appkit_menu_has_the_usage_submenu():
     sub = item.submenu()
     assert str(sub.itemAtIndex_(0).title()) == "Cache reads: 53M (98%)"
     assert sub.itemAtIndex_(4).isSeparatorItem() and not sub.autoenablesItems()
+
+
+def test_a_working_glyph_turns_clockwise_on_the_frame_clock():
+    sessions = [sess("p", S.WORKING), sess("q", S.DONE, first_seen=1)]
+    cfg = NotchConfig()  # a quarter turn every 0.5 s
+    glyphs = [snapshot(frame(sessions, mono=t), cfg).title.items[0].glyph for t in (0.0, 0.5, 1.0, 1.5, 2.0)]
+    assert glyphs == ["◐", "◓", "◑", "◒", "◐"]
+    assert snapshot(frame(sessions, mono=0.7), cfg).title.items[1].glyph == "●"  # only working turns
+    # Between quarter turns nothing changes, so the head doesn't republish.
+    assert snapshot(frame(sessions, mono=0.6), cfg) == snapshot(frame(sessions, mono=0.9), cfg)
+    # Nothing working: the clock doesn't change the snapshot at all.
+    still = [sess("q", S.DONE)]
+    assert snapshot(frame(still, mono=0.0), cfg) == snapshot(frame(still, mono=3.7), cfg)
+    assert snapshot(frame(sessions, mono=1.0), NotchConfig(spin=False)).title.items[0].glyph == "◐"
+
+
+def test_the_head_asks_for_spin_frames_only_while_something_shown_works():
+    head = NotchHead(Config(), lambda snap: None)
+    assert head.periods([sess("p", S.WORKING)]) == [0.5]
+    assert head.periods([sess("p", S.WORKING), sess("q", S.NEEDS_INPUT, first_seen=1)]) == [
+        Config().timing.blink_period_s / 2,
+        0.5,
+    ]
+    assert head.periods([sess("p", S.WORKING, active=False)]) == []  # hidden: not shown
+    cfg = Config()
+    cfg.notch.spin = False
+    assert NotchHead(cfg, lambda snap: None).periods([sess("p", S.WORKING)]) == []
+
+
+def test_spin_glyphs_are_distinct_and_start_from_the_working_glyph():
+    assert notch.SPIN[0] == notch.GLYPHS[S.WORKING] and len(set(notch.SPIN)) == 4
+    assert not set(notch.SPIN[1:]) & set(notch.GLYPHS.values())  # never mistaken for another state
+
+
+def test_a_projects_emoji_replaces_its_initials():
+    emojis = {"/w/busy-agent-bar": "🦀"}
+    sessions = [
+        sess("a", cwd="/w/busy-agent-bar"),
+        sess("b", cwd="/w/busy-agent-bar/src", first_seen=1),  # a folder below it
+        sess("c", cwd="/w/istari-rfc", first_seen=2),  # no emoji: initials
+    ]
+    assert labels(sessions, 4, emojis) == ["🦀1", "🦀2", "ir"]
+    snap = snapshot(frame(sessions), NotchConfig(emojis=emojis))
+    assert [i.label for i in snap.title.items] == ["🦀1", "🦀2", "ir"]
+    assert [r.label for r in snap.sessions] == ["🦀1", "🦀2", "ir"]  # the dropdown too
+    assert labels(sessions, 4) == ["bab", "s", "ir"]  # no emojis: each folder's initials, as before
