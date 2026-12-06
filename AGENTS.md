@@ -256,6 +256,8 @@ OpenCode events ─> agentbar.ts plugin ───┘                            
 | `src/agentbar/registry.py` | Applies events; ignores out-of-order state events; decays DONE→IDLE; drops sessions whose PID died (TTL if no PID is known). Events with an `agent_id` change that agent only, never the session's state. A `renamed` event sets the title unless a `title_pending` event (OpenCode's auto-title) came less than `AUTO_TITLE_WINDOW_S` (5 min) before it. |
 | `src/agentbar/layout.py` | Pure function: sessions → draw-element dicts. `initials()` builds labels. Each element's `z_index` is its id. Element ids are `100*(slot+1)` plus an offset: `+0` bar, `+1` label, `+2`/`+3` end caps and `+4` bouncing segment while working, `+5` project icon (instead of the `+1` label), `+10`… agent squares, `+20`… each working agent's bright pixel. |
 | `src/agentbar/sink.py` | `BusyBarSink`: sends only changed elements; on 409 clears its tiles and retries every `busy_retry_s`. `LogSink` is used for `--dry-run`. |
+| `src/agentbar/version.py` | `source_version()`: `git describe --tags --dirty --always` of the checkout an editable install runs from (None for a wheel install, or a venv inside some other repo); `describe()`; `status_lines()` for `agentbar status`, including the warning when the daemon runs older code. |
+| `scripts/release.py` | Cuts a release (see Releasing). Stdlib only; runs `git`, `uv` and `gh` through one `run` function, which the tests replace. |
 | `src/agentbar/names.py` | `RememberedNames`: names you gave OpenCode sessions, in `opencode-names.json` in the state dir, so a restarted daemon restores them (`Daemon._opencode_name`). Saved after a rename the registry kept (never an auto-title), forgotten on END, on a cleared name, or after `MAX_AGE_S` (30 days). |
 | `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Each tick builds one `Frame` and shows it on every head (`asyncio.gather`), then sleeps until the earliest animation period any head asks for. Full redraw every `refresh_s`. `run(install_signals=False)` when AppKit owns the main thread. Drops messages whose `event_id` it saw lately (`RecentIds`): OpenCode may load the plugin in several locations. `_update_usage()` counts today's tokens into `self.usage`; the tokens built-in calls it, and `_count_tokens` does when only the notch head needs them, so they never count twice. Each head has a `HeadRunner`: the loop offers it the frame and moves on; the head shows frames one at a time, newest first, so a slow head (the bar's HTTP draws, up to its 2 s timeout) can't freeze another's animation (seen live 2026-12-06: the notch held one frame 2.35 s), and a head that raises is logged, not fatal. |
 | `src/agentbar/heads.py` | `Frame` (sessions, wall clock, blink and shimmer phase, plugin drawing and status, the bar's status, demo flag), the `Head` protocol, and `BusyBarHead` (`layout.render` + plugin elements → sink; asks for blink, shimmer and pulse frames). |
@@ -541,12 +543,48 @@ agentbar run --dry-run -v        # foreground, no bar (stop the agent or set AGE
 agentbar run --head notch -v     # foreground, beside the notch (--head is repeatable)
 agentbar uninstall               # both harnesses unless --harness is given
 agentbar icon preview|set|list|remove   # project icons; see the agentbar-icon skill
+agentbar --version               # and the daemon's, in agentbar status
+uv run scripts/release.py X.Y.Z  # cut a release (see Releasing); --dry-run for the checks
 uv run pytest
 uv run ruff format               # format
 uv run ruff check                # lint (--fix to autofix)
 ```
 
 Logs: `~/Library/Logs/agentbar.log`.
+
+## Releasing
+
+Settled with Tyler, 2026-12-06:
+
+- **Version source:** git tags, through `hatch-vcs` (`dynamic = ["version"]` in
+  `pyproject.toml`). There is no version number to edit anywhere. `agentbar.__version__`
+  reads the installed version (`importlib.metadata`), `0+unknown` when not installed.
+  A build on tag `v0.2.0` is `0.2.0`; after it, `0.2.1.devN+g<commit>`, with `.dYYYYMMDD`
+  for a dirty tree.
+- **SemVer, `0.x`:** a breaking change bumps the minor version: a config key removed
+  or changed in meaning, the plugin protocol or a state file (`opencode-tokens.json`,
+  `opencode-names.json`) changed incompatibly, or a removed command. Anything else
+  bumps the patch version.
+- **Changelog:** every PR adds a line under `## [Unreleased]` in `CHANGELOG.md`,
+  under Breaking, Added, Changed or Fixed. A release PR moves them into
+  `## [X.Y.Z] - YYYY-MM-DD` and adds the compare link at the bottom.
+- **Cutting a release:** after the release PR merges, on an up-to-date `main`, run
+  `uv run scripts/release.py X.Y.Z` (`--dry-run` for the checks only). It refuses
+  unless it's on a clean `main` that matches `origin/main`, the changelog has a dated
+  section with notes, and the tag doesn't exist. It then tags `vX.Y.Z` (annotated),
+  builds the wheel and checks its name says `X.Y.Z` before pushing anything (and
+  deletes the tag if not), pushes the tag, and runs `gh release create` with the
+  wheel and the changelog section as notes.
+- **Daily install:** the release wheel (`uv tool install <release wheel URL>`, then
+  `agentbar install`), not the editable clone, so checking out a branch doesn't
+  change what the daemon runs. Installing from `git+…@vX.Y.Z` also gets the right
+  version (checked 2026-12-06), but the wheel needs no build.
+- **What's running:** `agentbar --version`; the daemon logs its version at start and
+  reports it (`version`, and `source`: `git describe` of an editable install's
+  checkout as it was at start) in `agentbar status`, which warns when the command is
+  newer code than the daemon (`version.status_lines`).
+- Not yet: CI, and a warning when the installed OpenCode plugin or skill is older
+  than the package.
 
 ## Working conventions
 

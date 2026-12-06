@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to agentbar. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/) in its `0.x` form: a breaking change
+(a config key removed or changed, the plugin protocol or a state file changed) bumps
+the minor version, anything else the patch version. See `AGENTS.md`, Releasing.
+
+Every PR adds a line under **Unreleased**.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-06
+
+### Breaking
+
+- The menubar head is gone (#13). A config with `"menubar"` in `[output] heads`, or a
+  `[menubar]` table, now fails to load with a message saying so; use `"notch"`. Macs
+  without a notch, and external displays, have no on-screen head now.
+
+### Added
+
+- **OpenCode**, alongside Claude Code (#7): a server plugin forwards OpenCode's events.
+  Subagents (child sessions) show as squares on their parent's tile. `agentbar
+  install` sets up whichever harnesses it finds (`--harness claude|opencode`).
+- **The notch head** (#8): sessions as glyphs in a black ear that makes the MacBook
+  notch look wider, with today's token count on the other side and a dropdown that
+  lists every session. Choose heads with `[output] heads`.
+- A working session's glyph on the notch turns (`◐ ◓ ◑ ◒`), as the bar's tiles
+  move (#14).
+- **Emoji labels on the notch**: from the start of a session's name (`📰 e-ink
+  dashboard`, #15) or per project (`[projects."…"] emoji`, #14). When labels don't all
+  fit, the emoji are the last to go.
+- Names you give OpenCode sessions label them, and survive a daemon restart (#10,
+  #15). OpenCode's own auto-titles don't.
+- **Project icons** for the bar: a pixel mask in place of the label (`[projects."…"]
+  icon`).
+- **`agentbar icon`** (preview, set, list, remove) and an **`agentbar-icon` skill**
+  that Claude Code and OpenCode both pick up: ask your agent for an icon or emoji (#11).
+- **The plugin area** left of the tiles: one command's output, or a built-in **clock**
+  or **tokens** count (the default; Claude Code and OpenCode together). The dropdown
+  breaks today's tokens down by kind (#9).
+- **Subagents** as 2×2 squares on their session's tile: they spin while working, blink
+  when they need you, and pulse once when they finish.
+- Working tiles show a segment bouncing along the bar; done is a full, still green bar.
+- `agentbar demo` (scripted scenes through the daemon) and `agentbar screen` (capture
+  the bar).
+- `agentbar --version`, and the daemon's version in `agentbar status`, with a warning
+  when the daemon runs older code than the command.
+
+### Changed
+
+- The palette: amber for needs input, green for working and done (told apart by
+  motion), dim steel blue for idle. No red, which the bar's own BUSY timer uses.
+- Tile labels are 4 characters of initials (`busy-agent-bar` → `bab-`), in the bar's
+  `condensed` font. Up to 3 sessions; done turns idle after an
+  hour.
+- A session shows only after its first prompt, tool call or subagent, so Claude Code's
+  spare background processes stay off.
+- The README is organised around the heads (#12).
+
+### Fixed
+
+- A slow bar draw no longer freezes the notch's animation: each head draws on its own
+  (#14).
+- Elements stack by `z_index`, so the bounce and the spinning pixel stay on top.
+
+## [0.1.0] - 2026-10-29
+
+- First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
+  front display.
+
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/tmwack/busy-agent-bar/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/tmwack/busy-agent-bar/releases/tag/v0.1.0

@@ -65,15 +65,21 @@ Both can run at once. The core is harness-agnostic, so others can be added (see
 
 ### 1. Get agentbar
 
+Install a release. Each one on the
+[releases page](https://github.com/tmwack/busy-agent-bar/releases) has a wheel;
+[`CHANGELOG.md`](CHANGELOG.md) says what changed:
+
 ```sh
-git clone git@github.com:tmwack/busy-agent-bar.git
-cd busy-agent-bar
-uv tool install --editable .     # puts `agentbar` and `agentbar-hook` in ~/.local/bin
+uv tool install https://github.com/tmwack/busy-agent-bar/releases/download/v0.2.0/agentbar-0.2.0-py3-none-any.whl
 uv tool update-shell             # once, if ~/.local/bin isn't on your PATH yet
+agentbar --version               # agentbar 0.2.0
 ```
 
-`--editable` runs the code straight from the clone, so a `git pull` updates it
-(see [Updating](#updating)). To pin a copy instead, run `uv tool install .`.
+That puts `agentbar` and `agentbar-hook` in `~/.local/bin`. To work on agentbar
+itself, install a clone in editable mode instead (`git clone
+git@github.com:tmwack/busy-agent-bar.git`, then `uv tool install --editable .` in it).
+The daemon then runs whatever the clone has checked out, and `agentbar status` shows
+which commit (see [Development](#development)).
 
 ### 2. Check the bar
 
@@ -136,16 +142,22 @@ scripted show of every state, without needing a real session.
 
 ### Updating
 
+Read the [changelog](CHANGELOG.md) for anything under **Breaking**, then install the
+new release over the old one:
+
 ```sh
-cd busy-agent-bar && git pull
-uv tool install --editable . --reinstall   # picks up new dependencies
-agentbar install                 # refreshes the OpenCode plugin file and restarts the daemon
+uv tool install --reinstall https://github.com/tmwack/busy-agent-bar/releases/download/v0.3.0/agentbar-0.3.0-py3-none-any.whl
+agentbar install                 # refreshes the OpenCode plugin and skill, restarts the daemon
+agentbar status                  # the first line shows the version the daemon runs
 ```
 
-`--reinstall` matters when a pull adds a dependency (the notch added
-PyObjC); `--editable` alone doesn't install it. The OpenCode plugin is a copy, so
-re-run `agentbar install` after pulling for OpenCode to get plugin changes. To restart only the daemon (after a config edit,
-say), run `launchctl kickstart -k gui/$(id -u)/com.agentbar.daemon`.
+The OpenCode plugin and the skill are copies, so re-run `agentbar install` after every
+update. If `agentbar status` says *this command is newer than the daemon*, the daemon
+is still running the old code: `launchctl kickstart -k gui/$(id -u)/com.agentbar.daemon`
+restarts it.
+
+With an editable clone: `git pull`, then `uv tool install --editable . --reinstall`
+(it picks up new dependencies; the notch added PyObjC) and `agentbar install`.
 
 ### Troubleshooting
 
@@ -668,6 +680,23 @@ These are assumptions the code makes that couldn't be checked without a bar:
    - a harness plugin: send one JSON line per connection,
      `{"v": 1, "type": "event", "source": "<SOURCE>", "ts": …, "event_id": …, "payload": {…}}`,
      as `opencode_plugin.ts` does. `event_id` is optional; repeats of one are dropped.
+
+### Releasing
+
+Versions come from git tags (`hatch-vcs`): a build on the `v0.2.0` tag is `0.2.0`, and
+builds after it are `0.2.1.devN+g<commit>`. Every PR adds a line under **Unreleased**
+in [`CHANGELOG.md`](CHANGELOG.md). To release, move those lines into a dated version
+section in a PR, merge it, and on an up-to-date `main` run:
+
+```sh
+uv run scripts/release.py 0.3.0 --dry-run   # the checks only
+uv run scripts/release.py 0.3.0             # tag, build, push the tag, GitHub release
+```
+
+The script checks it's on a clean, pushed `main` with a changelog section for the
+version and no such tag yet, builds the wheel from the new tag and checks its version
+before pushing anything, then publishes the release with the wheel and that changelog
+section. See `AGENTS.md`, Releasing.
 
 ### Tests and lint
 
