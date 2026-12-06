@@ -10,6 +10,14 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-06
+
+### Changed
+
+- The notch's default `max_width` is 175 pt (was 110), so 3 sessions keep their labels,
+  as on the bar. It covers more of the menu bar items right of the notch; set
+  `[notch] max_width` to change it.
+
 ## [0.2.1] - 2026-12-06
 
 ### Fixed
@@ -79,7 +87,8 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/tmwack/busy-agent-bar/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tmwack/busy-agent-bar/releases/tag/v0.1.0

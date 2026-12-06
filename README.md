@@ -315,7 +315,7 @@ tuned for its LEDs and too dark on screen.
 
 **Behaviour:**
 
-- **It covers the menubar items under it.** `max_width` (110 pt) caps it. When the
+- **It covers the menubar items under it.** `max_width` (175 pt, enough for 3 sessions with labels) caps it. When the
   glyphs with labels (`◐ bab  ◆ ire  ● 🧪`) don't fit, it drops the initials but keeps
   any emoji (`◐  ◆  ● 🧪`), then drops those too (`◐ ◆ ●`). If even the glyphs don't
   fit, the least active sessions go into a `+N`, after the ones with the most active
@@ -333,7 +333,7 @@ tuned for its LEDs and too dark on screen.
 
 ```toml
 [notch]
-max_width = 110             # points right of the notch, padding included
+max_width = 175             # points right of the notch, padding included
 max_sessions = 3
 name_chars = 4
 show_idle = true

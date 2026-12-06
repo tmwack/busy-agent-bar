@@ -215,7 +215,8 @@ notes.
     only while that plugin is on (Tyler, 2026-11-29). It shows even with no
     session. It covers the end of an app's menus if they reach the notch, so
     it stays short. A future plugin may give a notch text too.
-  - `max_width` (110 pt right of the notch) caps it, because the ear covers
+  - `max_width` (175 pt right of the notch; 110 until 2026-12-06, when Tyler
+    wanted 3 sessions with labels, as on the bar) caps it, because the ear covers
     menubar items. Fitting order: glyphs with labels, then glyphs with only the
     emoji labels (an emoji says more than initials; added 2026-12-06, when three
     sessions dropped a live `🧪` label), then glyphs only, then the least active
@@ -515,10 +516,10 @@ picked up.
 - **Back OLED** for detail: full project name, current tool.
 - **`led_notification_color`** for NEEDS_INPUT.
 - **More adapters:** Codex, others.
-- **Notch width with emoji:** three sessions with labels (`◑ 🦀  ◆ ir  ● 📊`,
-  107 pt) overflow the default 88 pt of text room (`max_width` 110). The
-  initials drop first and the emoji stay; with several emoji sessions those
-  drop too. Raise `[notch] max_width` to about 130 to keep every label.
+- **Notch width:** the default 175 pt fits 3 labelled sessions (measured:
+  typical initials 138, emoji 141, emoji duplicates 155, `bab1 bab2 bab3` 174),
+  but not 3 all-wide-letter initials (`mwmw…`, 210). Those drop the initials,
+  then the emoji, as before.
 - **OpenCode tokens while the daemon is down** are lost. Seeding the day's
   total from the OpenCode API on start would fix it.
 - **OpenCode renames while the daemon is down** are missed; the remembered

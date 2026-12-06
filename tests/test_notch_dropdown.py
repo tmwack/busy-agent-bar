@@ -361,3 +361,22 @@ def test_an_emoji_in_the_sessions_name_comes_first():
         sess("d", cwd="/w/agentic-src", first_seen=3, title="Payments refactor"),  # no emoji: initials
     ]
     assert labels(sessions, 4, emojis) == ["🐝", "🦀", "📰", "pr"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
+def test_the_default_notch_fits_three_labelled_sessions():
+    pytest.importorskip("AppKit")
+    from agentbar.notch_app import runs_string
+
+    cfg = NotchConfig()
+    for names in (("bab", "ire", "mt"), ("🐝", "📰", "🧪"), ("🐝1", "🐝2", "📰"), ("bab1", "bab2", "bab3")):
+        items = [
+            notch.TitleItem(state, name) for state, name in zip((S.WORKING, S.NEEDS_INPUT, S.DONE), names, strict=True)
+        ]
+        runs = notch.fit(
+            notch.Title(tuple(items)),
+            True,
+            notch.max_text_width(cfg.max_width),
+            lambda r: runs_string(r, {}, 0.3).size().width,
+        )
+        assert [r.text.strip() for r in runs if r.role == "label"] == list(names), names
