@@ -10,6 +10,15 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
+### Fixed
+
+- `agentbar install` over a running daemon failed with `launchctl bootstrap failed: 5:
+  Input/output error`: it loaded the new agent while launchd was still removing the old
+  one (2 to 3.5 s after `bootout` returns). It now waits until the old one is gone, and
+  retries the load a few times.
+
 ## [0.2.0] - 2026-12-06
 
 ### Breaking
@@ -70,6 +79,7 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/tmwack/busy-agent-bar/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tmwack/busy-agent-bar/releases/tag/v0.1.0
