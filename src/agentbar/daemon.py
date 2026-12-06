@@ -15,9 +15,11 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
-from . import adapters, demo, layout, plugin, usage
+from . import adapters, demo, layout, names, plugin, usage
+from .adapters import opencode
 from .config import Config
 from .heads import Frame, Head
+from .model import EventKind
 from .paths import socket_path
 from .registry import Registry
 
@@ -112,6 +114,7 @@ class Daemon:
         self.usage: usage.UsageSummary | None = None  # today's tokens by kind, once counted
         self._claude_tokens: usage.TokenCounter | None = None  # made on first use: it reads ~/.claude
         self._recent = RecentIds()
+        self.names = names.RememberedNames()  # OpenCode session names you set, across restarts
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
 
@@ -363,12 +366,40 @@ class Daemon:
                 float(msg.get("ts") or time.time()),
                 msg.get("pid"),
             )
-            if ev is not None and self.registry.apply(ev):
-                self._wake.set()
+            if ev is not None:
+                known = self.registry.get(ev.source, ev.session_id) is not None
+                changed = self.registry.apply(ev)
+                if ev.source == opencode.SOURCE:
+                    changed = self._opencode_name(ev, known) or changed
+                if changed:
+                    self._wake.set()
         except (TimeoutError, ValueError, TypeError, AttributeError, ConnectionError) as exc:
             log.debug("dropped message: %s", exc)
         finally:
             writer.close()
+
+    def _opencode_name(self, ev, known: bool) -> bool:
+        """Keep the names you give OpenCode sessions across daemon restarts (names.py):
+        save the name the registry kept after a rename (OpenCode's own auto-titles never
+        get that far), restore it the first time a session is heard from, and forget it
+        when the session ends. Returns True if a restored name changed the session."""
+        if ev.agent_id is not None:
+            return False
+        if ev.kind is EventKind.END:
+            self.names.forget(ev.session_id)
+            return False
+        session = self.registry.get(ev.source, ev.session_id)
+        if session is None:
+            return False
+        if ev.renamed is not None:
+            self.names.set(ev.session_id, session.title)
+            return False
+        title = self.names.get(ev.session_id) if not known and session.title is None else None
+        if title is None:
+            return False
+        log.info("session %s: restored the name %r", ev.session_id, title)
+        session.title = title
+        return True
 
     def _count_usage(self, msg: dict) -> None:
         """A model step's tokens, from the OpenCode plugin."""

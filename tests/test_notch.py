@@ -113,3 +113,24 @@ def test_appkit_ear_lays_out_beside_the_notch():
         assert frame.origin.x + frame.size.width <= 824.5 + notch.OUTSET + notch.SHOULDER + 1
     finally:
         app._panel.orderOut_(None)
+
+
+def test_emoji_labels_are_the_last_labels_to_go():
+    items = (
+        TitleItem(S.WORKING, "as1"),
+        TitleItem(S.WORKING, "as2"),
+        TitleItem(S.DONE, "🧪"),
+    )
+    title = Title(items)
+
+    def measure(runs):  # 8 per glyph or emoji, 6 per letter, as roughly on screen
+        return sum(8 if not r.text.strip().isascii() else 6 * len(r.text.strip()) for r in runs)
+
+    def text(runs):
+        return "".join(r.text for r in runs)
+
+    assert text(fit(title, True, 100, measure)) == "◐ as1  ◐ as2  ● 🧪"  # all fit
+    assert text(fit(title, True, 40, measure)) == "◐  ◐  ● 🧪"  # initials go, the emoji stays
+    assert text(fit(title, True, 25, measure)) == "◐ ◐ ●"  # then glyphs only
+    no_emoji = Title((TitleItem(S.WORKING, "as1"), TitleItem(S.DONE, "mt")))
+    assert text(fit(no_emoji, True, 20, measure)) == "◐ ●"  # straight to glyphs, as before

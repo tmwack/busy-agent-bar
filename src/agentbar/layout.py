@@ -58,6 +58,22 @@ def initials(name: str, n: int) -> str:
     return "".join(w[0] for w in WORD.findall(name))[:n].lower().ljust(n, "-")
 
 
+NAME_EMOJI_MAX_CHARS = 16  # code points, as a project's emoji
+
+
+def name_emoji(title: str | None) -> tuple[str | None, str | None]:
+    """A session name that starts with an emoji: (the emoji, the rest of the name).
+    Only a first word with no letters or digits, and something beyond ASCII, counts:
+    "📰 e-ink dashboard" -> ("📰", "e-ink dashboard"), "C++ parser" -> (None, "C++ parser"),
+    "-- notes" -> (None, "-- notes"). A name that is only an emoji has no rest."""
+    if not title or not title.strip():
+        return None, None
+    first, _, rest = title.strip().partition(" ")
+    if first.isascii() or len(first) > NAME_EMOJI_MAX_CHARS or any(c.isalnum() for c in first):
+        return None, title.strip()
+    return first, rest.strip() or None
+
+
 def project_value(s: Session, by_folder: dict[str, T]) -> T | None:
     """The value of the deepest configured project folder that holds the session's cwd
     (an icon for the bar, an emoji for the notch)."""
@@ -80,10 +96,12 @@ def xpm(rows: tuple[str, ...], color: str) -> str:
 
 
 def labels(sessions: list[Session], n: int) -> list[str]:
-    """Initials of the session title, else the cwd basename; duplicates get a 1-based suffix digit."""
+    """Initials of the session title (without a leading emoji, which the bar can't draw),
+    else the cwd basename; duplicates get a 1-based suffix digit."""
     bases = []
     for s in sessions:
-        name = s.title or os.path.basename((s.cwd or "").rstrip("/")) or s.session_id
+        _, title = name_emoji(s.title)
+        name = title or os.path.basename((s.cwd or "").rstrip("/")) or s.session_id
         bases.append(initials(name, n))
     counts = Counter(bases)
     seen: Counter[str] = Counter()

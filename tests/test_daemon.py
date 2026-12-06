@@ -275,3 +275,37 @@ def test_a_failing_head_doesnt_stop_the_others():
     d = Daemon(Config(), [BrokenHead("busybar"), good])
     run_for(d, 0.3)
     assert len(good.frames) >= 3
+
+
+def oc(event, session="ses_1", **payload):
+    return {
+        "v": 1,
+        "type": "event",
+        "source": "opencode",
+        "ts": time.time(),
+        "payload": {"event": event, "session_id": session, "cwd": "/w/agentic-src", **payload},
+    }
+
+
+def test_a_restarted_daemon_remembers_names_you_gave_opencode_sessions():
+    first = Daemon(Config(), [FakeHead("notch")])
+    handle(first, oc("session.execution.started"))
+    handle(first, oc("session.title.generating"))  # OpenCode's auto-title: never remembered
+    handle(first, oc("session.renamed", title="Reply with word OK"))
+    assert first.names.get("ses_1") is None
+    handle(first, oc("session.renamed", title="📰 e-ink dashboard"))  # yours
+    handle(first, oc("session.execution.started", session="ses_2"))
+
+    restarted = Daemon(Config(), [FakeHead("notch")])  # same state dir
+    handle(restarted, oc("session.tool.called", tool="bash"))
+    [s] = restarted.registry.sessions()
+    assert s.title == "📰 e-ink dashboard"
+    handle(restarted, oc("session.deleted"))
+    assert restarted.names.get("ses_1") is None
+
+
+def test_claude_code_names_arent_remembered():
+    d = Daemon(Config(), [FakeHead("notch")])
+    payload = {"session_id": "c1", "hook_event_name": "UserPromptSubmit", "session_title": "📰 notes", "cwd": "/w"}
+    handle(d, {"v": 1, "type": "event", "source": "claude-code", "ts": time.time(), "payload": payload})
+    assert d.registry.sessions()[0].title == "📰 notes" and d.names.get("c1") is None
