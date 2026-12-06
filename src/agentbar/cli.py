@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import demo, icons, install
+from . import __version__, demo, icons, install, version
 from .config import HEADS
 from .paths import config_path, socket_path
 
@@ -142,6 +142,10 @@ def _status(_: argparse.Namespace) -> int:
     status = _ask("status")
     if status is None:
         return 1
+    for line in version.status_lines(
+        status.get("version"), status.get("source"), __version__, version.source_version()
+    ):
+        print(line)
     heads = status.get("heads", {})
     if bar := heads.get("busybar"):
         print(f"bar: {'unreachable' if not bar['reachable'] else 'yielding to BUSY' if bar['blocked'] else 'ok'}")
@@ -273,6 +277,7 @@ def _icon(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentbar")
+    parser.add_argument("--version", action="version", version=version.describe(__version__, version.source_version()))
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     run = sub.add_parser("run", help="run the daemon in the foreground")

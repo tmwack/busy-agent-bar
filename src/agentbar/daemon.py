@@ -15,7 +15,7 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
-from . import adapters, demo, layout, names, plugin, usage
+from . import __version__, adapters, demo, layout, names, plugin, usage, version
 from .adapters import opencode
 from .config import Config
 from .heads import Frame, Head
@@ -114,6 +114,7 @@ class Daemon:
         self.usage: usage.UsageSummary | None = None  # today's tokens by kind, once counted
         self._claude_tokens: usage.TokenCounter | None = None  # made on first use: it reads ~/.claude
         self._recent = RecentIds()
+        self.source: str | None = None  # the checkout an editable install runs from, as it was at start
         self.names = names.RememberedNames()  # OpenCode session names you set, across restarts
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
@@ -138,6 +139,8 @@ class Daemon:
                 loop.add_signal_handler(sig, self.stop)
         for head in self.heads:
             await head.reset()
+        self.source = version.source_version()
+        log.info("%s", version.describe(__version__, self.source))
         log.info("listening on %s; showing on %s", path, ", ".join(h.name for h in self.heads))
         plugin_task = asyncio.ensure_future(self._run_plugin())
         count_task = asyncio.ensure_future(self._count_tokens())
@@ -314,6 +317,8 @@ class Daemon:
 
     def status(self) -> dict:
         return {
+            "version": __version__,
+            "source": self.source,
             "demo": self._demo is not None,
             "plugin": self.plugin_status,
             "heads": {h.name: h.status() for h in self.heads},
