@@ -85,7 +85,7 @@ notes.
 - **Icon skill:** `agentbar install` adds an `agentbar-icon` skill (Tyler,
   2026-11-30): the agent asks what to show, draws the mask, previews it with
   `agentbar icon preview`, and saves it with `agentbar icon set`, which restarts
-  the daemon. The skill never edits the config itself. One copy goes in
+  the daemon. Since 2026-12-06 it also suggests a notch emoji (`set --emoji`). The skill never edits the config itself. One copy goes in
   `~/.claude/skills` when Claude Code is on the machine (OpenCode reads it too,
   confirmed 2026-11-30), else in OpenCode's skills folder; never both, since
   the id would be defined twice. No image-to-mask conversion yet.
@@ -176,10 +176,21 @@ notes.
   at least the inset + 1 pt when the menubar is hidden.
   - Native glyphs, not a pixel copy of the tiles: one glyph and label per
     session. Each state has its own glyph shape (`◆` needs input, `◐` working,
-    `●` done, `○` idle) as its non-colour cue, standing in for the bar's motion;
-    needs input also blinks. Labels are the bar's initials without the `-`
-    padding, duplicates get an appended digit (`bab1`). Project icons aren't
-    drawn here.
+    `●` done, `○` idle) as its non-colour cue; needs input also blinks.
+  - Working turns (Tyler, 2026-12-06): the half-filled glyph steps through
+    `◐ ◓ ◑ ◒` (clockwise), a quarter every `spin_step_s` (0.5 s, so a turn every
+    2 s), on the daemon's frame clock (`Frame.mono`). All four are 12.0 pt wide
+    in the menu bar font, like the other glyphs, so labels don't shift; braille
+    and arc spinners were narrower and would have. The head asks for spin
+    frames only while a shown session works, and only a turning glyph changes
+    the snapshot.
+  - Labels: the project's emoji (`[projects."<folder>"] emoji`, deepest folder
+    wins, as icons) where one is set, else the bar's initials without the `-`
+    padding (Tyler, 2026-12-06: OpenCode's folder initials were hard to read).
+    No emoji is picked automatically. The emoji replaces the initials (`◐ 🦀`);
+    the glyph beside it carries the state, since the emoji keeps its own
+    colours. Emoji are 19 pt wide and as tall as text. Duplicates get an
+    appended digit (`bab1`, `🦀2`). Project icons aren't drawn here.
   - macOS system colours (orange, green, secondary label) by default, with
     `[notch.colors]` overrides: the bar's palette is tuned for gamma 2.8 LEDs,
     and idle `#385868` almost vanishes on screen.
@@ -229,10 +240,10 @@ OpenCode events ─> agentbar.ts plugin ───┘                            
 | `src/agentbar/sink.py` | `BusyBarSink`: sends only changed elements; on 409 clears its tiles and retries every `busy_retry_s`. `LogSink` is used for `--dry-run`. |
 | `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Each tick builds one `Frame` and shows it on every head (`asyncio.gather`), then sleeps until the earliest animation period any head asks for. Full redraw every `refresh_s`. `run(install_signals=False)` when AppKit owns the main thread. Drops messages whose `event_id` it saw lately (`RecentIds`): OpenCode may load the plugin in several locations. `_update_usage()` counts today's tokens into `self.usage`; the tokens built-in calls it, and `_count_tokens` does when only the notch head needs them, so they never count twice. |
 | `src/agentbar/heads.py` | `Frame` (sessions, wall clock, blink and shimmer phase, plugin drawing and status, the bar's status, demo flag), the `Head` protocol, and `BusyBarHead` (`layout.render` + plugin elements → sink; asks for blink, shimmer and pulse frames). |
-| `src/agentbar/notch.py` | Pure, no AppKit. The snapshot: `Frame` → immutable `Snapshot` (title items, session rows with subagents, plugin line, bar line, usage), `title_runs()` (the title as glyph / label / `+N` runs, with or without labels), `menu_lines()` for the dropdown (ages computed when it opens) and `usage_line()` for the `Tokens today` line and its submenu (`MenuLine.submenu`). The geometry: `fit()` (runs that fit `max_width`, given a measure function), `ear_frame()` (the window's frame from the notch's geometry and both ears' text widths), `text_x()` / `left_text_x()`, `left_text()`, the shape constants. `NotchHead` publishes a snapshot only when it changes and asks for blink frames only; its status adds the display it's on. |
+| `src/agentbar/notch.py` | Pure, no AppKit. The snapshot: `Frame` → immutable `Snapshot` (title items, session rows with subagents, plugin line, bar line, usage), `title_runs()` (the title as glyph / label / `+N` runs, with or without labels), `menu_lines()` for the dropdown (ages computed when it opens) and `usage_line()` for the `Tokens today` line and its submenu (`MenuLine.submenu`). The geometry: `fit()` (runs that fit `max_width`, given a measure function), `ear_frame()` (the window's frame from the notch's geometry and both ears' text widths), `text_x()` / `left_text_x()`, `left_text()`, the shape constants. `NotchHead` publishes a snapshot only when it changes and asks for blink frames only; its status adds the display it's on. `SPIN` holds the working glyph's quarter turns; `TitleItem.turn` picks one. |
 | `src/agentbar/notch_app.py` | AppKit (PyObjC). Drawing helpers: `state_color`, `runs_string` (runs → attributed string), `glyph_image`, `fill_menu` / `add_lines` (the dropdown as an `NSMenu`, submenus included; session rows carry a coloured glyph image so plain titles keep system colours). `NotchApp`: the panel and its `_EarView` (draws the black shape and the text, pops up the dropdown on click); `notch_screen()` finds the display with a notch; `locate()` turns its auxiliary areas into a `Notch`. `run(daemon, ui)`: accessory activation policy (no Dock icon), the UI's `install()`, an App Nap opt-out (`beginActivityWithOptions`), the daemon on a worker thread, SIGINT/SIGTERM via `signal.signal` plus a 0.25 s timer so Python gets to run them, and `NSApp.stop` + a posted event to return once the daemon ends. |
 | `src/agentbar/install.py` | Claude Code: idempotently merges hooks into `~/.claude/settings.json` (backs it up first; leaves non-agentbar hooks alone). OpenCode: writes the plugin file (refuses to overwrite a file without the `agentbar-opencode-plugin` marker). `install` picks the harnesses it finds (`--harness` to choose). Installs the launchd agent `com.agentbar.daemon`. Skills: `install_skills()` / `uninstall_skills()`; `restart_agent()` kickstarts the launchd agent (for `agentbar icon set`). |
-| `src/agentbar/icons.py` | `agentbar icon`: `mask()` checks a mask with `config.parse_icon`; `preview()` draws it on a tile in the terminal, placed as `layout.py` places it; `set_icon()` / `remove_icon()` edit the config's text, changing only that folder's `[projects."…"]` table (found by parsing each header with `tomllib`, so any quoting works; comments before the next table stay with it); `write_config()` loads the result with `config.load` before backing up and replacing the file. |
+| `src/agentbar/icons.py` | `agentbar icon`: `mask()` checks a mask with `config.parse_icon`; `preview()` draws it on a tile in the terminal, placed as `layout.py` places it; `set_icon()` / `remove_icon()` edit the config's text, changing only that folder's `[projects."…"]` table (found by parsing each header with `tomllib`, so any quoting works; comments before the next table stay with it); `write_config()` loads the result with `config.load` before backing up and replacing the file. `set_project()` / `remove_project()` handle a folder's icon and emoji together: setting or removing one keeps the other, and the table goes once both are gone. |
 | `src/agentbar/skills/agentbar-icon/SKILL.md` | The skill `agentbar install` copies out. Keep the `agentbar-skill` marker in it: the installer only replaces or removes a skill folder that has it. |
 | `src/agentbar/plugin.py` | Pure: plugin command output (text or JSON elements) → elements positioned in the plugin area, ids and `z_index` from 900, clipped and checked; `error_mark()` for failures. The daemon runs the command (`/bin/sh -c`, own process group, killed on timeout) and merges the result into every render. A plugin may also give a short notch text (`Frame.plugin_notch`, the notch's left ear); only `tokens_notch()` does. |
 | `src/agentbar/usage.py` | `TokenCounter`: today's tokens (input + output + cache writes + cache reads) from Claude Code's transcripts in `~/.claude/projects`, subagents included. Each message is counted once by `message.id`: one response is split over several entries that repeat its usage (894 entries, 364 messages in one transcript), and forks copy messages. It skips files untouched since midnight, reads only new bytes, and keeps a partly written line for the next pass. `OpenCodeTokens`: today's OpenCode tokens (input + output + reasoning + cache reads and writes, compactions included), added up from the plugin's `usage` messages and kept in `~/.local/state/agentbar/opencode-tokens.json` across daemon restarts. Steps that ran while the daemon was down are missed. Both count by kind (`Tokens`: input, output, cache writes, cache reads, plus `other` for OpenCode tokens sent without `kinds` by a plugin from before the breakdown); OpenCode reasoning counts as output, as Claude Code's thinking does. `UsageSummary` holds both harnesses' `Tokens` for the dropdown (`Frame.usage`). `compact()` formats counts for the bar and the menu. |

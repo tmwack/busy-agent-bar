@@ -232,3 +232,46 @@ def test_tokens_plugin_keeps_the_breakdown_and_frames_carry_it(tmp_path, monkeyp
     d._stop.clear()
     render_once(d)
     assert notch.frames[-1].usage == d.usage
+
+
+class SlowHead(FakeHead):
+    """A head whose show takes a while, as the bar's HTTP draws can."""
+
+    def __init__(self, name, delay):
+        super().__init__(name)
+        self.delay = delay
+
+    async def show(self, frame):
+        await asyncio.sleep(self.delay)
+        self.frames.append(frame)
+
+
+class BrokenHead(FakeHead):
+    async def show(self, frame):
+        raise RuntimeError("boom")
+
+
+def run_for(d, seconds):
+    async def go():
+        loop = asyncio.ensure_future(d._render_loop())
+        await asyncio.sleep(seconds)
+        d.stop()
+        await loop
+
+    asyncio.run(go())
+
+
+def test_a_slow_head_doesnt_hold_up_the_others():
+    slow, fast = SlowHead("busybar", delay=0.3), FakeHead("notch", periods=[0.05])
+    d = Daemon(Config(), [slow, fast])
+    run_for(d, 0.5)
+    assert len(fast.frames) >= 6  # about every 0.05 s, not every 0.3 s
+    assert 1 <= len(slow.frames) <= 2  # the slow head got the newest frames, not a backlog
+    assert slow.frames[-1].mono > slow.frames[0].mono or len(slow.frames) == 1
+
+
+def test_a_failing_head_doesnt_stop_the_others():
+    good = FakeHead("notch", periods=[0.05])
+    d = Daemon(Config(), [BrokenHead("busybar"), good])
+    run_for(d, 0.3)
+    assert len(good.frames) >= 3

@@ -80,7 +80,7 @@ def test_set_refuses_a_form_it_cant_edit():
 def test_remove_drops_only_that_table():
     out = icons.remove_icon(CONFIG, "~/src/a")
     assert out == '# my config\n[busybar]\nhost = "10.0.4.20"\n\n# plugin settings\n[plugin]\nbuiltin = "tokens"\n'
-    with pytest.raises(icons.IconError, match="no icon for ~/src/b"):
+    with pytest.raises(icons.IconError, match="no icon or emoji for ~/src/b"):
         icons.remove_icon(CONFIG, "~/src/b")
     assert icons.remove_icon('[projects."/x"]\nicon = "#"\n', "/x") == ""
 
@@ -118,3 +118,36 @@ def test_icon_command_previews_sets_lists_and_removes(tmp_path, capsys, monkeypa
     mask.write_text("oops\n")
     assert cli.main(["icon", "--config", str(path), "set", "~/src/p", str(mask)]) == 1
     assert "the icon may only use" in capsys.readouterr().err
+
+
+def test_icon_and_emoji_share_a_table_and_each_keeps_the_other():
+    text = icons.set_project("", "~/src/a", rows=SQUARE)
+    text = icons.set_project(text, "~/src/a", emoji="🦀")
+    assert text == '[projects."~/src/a"]\nemoji = "🦀"\nicon = """\n##\n##\n"""\n'
+    assert icons.set_project(text, "~/src/a", rows=("#",)).count("🦀") == 1  # new icon, emoji kept
+    only_emoji = icons.remove_project(text, "~/src/a", emoji=False)
+    assert only_emoji == '[projects."~/src/a"]\nemoji = "🦀"\n'
+    assert icons.remove_project(only_emoji, "~/src/a", icon=False) == ""  # last one gone: the table goes
+    with pytest.raises(icons.IconError, match="no icon for ~/src/a"):
+        icons.remove_project(only_emoji, "~/src/a", emoji=False)
+    with pytest.raises(icons.IconError, match="give an icon, an emoji, or both"):
+        icons.set_project(text, "~/src/a")
+
+
+def test_emoji_is_checked_like_the_config():
+    assert icons.emoji(" 👩‍💻 ") == "👩‍💻"
+    with pytest.raises(icons.IconError, match=r"^the emoji must be one emoji"):
+        icons.emoji("two words")
+
+
+def test_icon_command_sets_and_removes_an_emoji_on_its_own(tmp_path, capsys, monkeypatch):
+    path = tmp_path / "config.toml"
+    monkeypatch.setattr(cli.install, "restart_agent", lambda: True)
+    monkeypatch.setattr("sys.stdin", None)  # an --emoji alone must not read a mask from stdin
+    assert cli.main(["icon", "--config", str(path), "set", "~/src/p", "--emoji", "🦀"]) == 0
+    assert "emoji 🦀 for ~/src/p saved" in capsys.readouterr().out
+    assert load(path).notch.emojis == {os.path.expanduser("~/src/p"): "🦀"}
+    assert cli.main(["icon", "--config", str(path), "list"]) == 0
+    assert capsys.readouterr().out == "~/src/p   emoji 🦀\n"
+    assert cli.main(["icon", "--config", str(path), "remove", "~/src/p", "--emoji"]) == 0
+    assert "emoji for ~/src/p removed" in capsys.readouterr().out and path.read_text() == ""

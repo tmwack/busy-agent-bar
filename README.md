@@ -44,7 +44,7 @@ Both can run at once. The core is harness-agnostic, so others can be added (see
   Claude Code's spare background processes stay off the bar.
 - **Steps aside for the BUSY timer** and comes back when it ends.
 - **Project icons:** a small pixel icon in place of a project's label; ask your agent
-  to draw one with the `agentbar-icon` skill. See [Project icons](#project-icons).
+  to draw one with the `agentbar-icon` skill. See [Project icons](#project-icons-and-emoji).
 - **Hands-off:** runs as a launchd agent. It adds Claude Code hooks without
   touching your other hooks, and drops a single plugin file into OpenCode's
   plugins folder.
@@ -104,7 +104,7 @@ Re-running it is safe.
   `~/.claude/settings.json`. `install` backs the file up first
   (`settings.json.agentbar-backup-<time>`) and leaves other hooks untouched. Hooks
   take effect in new Claude Code sessions.
-- **The `agentbar-icon` skill** (for [project icons](#project-icons)): one copy, in
+- **The `agentbar-icon` skill** (for [project icons](#project-icons-and-emoji)): one copy, in
   `~/.claude/skills` when Claude Code is here (OpenCode reads that folder too), else
   in `~/.config/opencode/skills`. It won't overwrite a skill of yours with that name.
 - **OpenCode** (found if `opencode` is on your PATH or `~/.config/opencode`
@@ -215,7 +215,7 @@ or set its Wi-Fi address and `token` under `[busybar]` in the [config](#config).
 right-aligned. The 16 columns to its left are the [plugin](#plugin) area. Each tile
 has:
 
-- a 4-character label: initials, or a [project icon](#project-icons);
+- a 4-character label: initials, or a [project icon](#project-icons-and-emoji);
 - a row of 2×2 squares, one per running subagent, in that agent's state colour (up
   to 6);
 - a 2 px bar in the session's state colour underneath.
@@ -274,24 +274,25 @@ the [config](#config). `agentbar screen` captures what the bar is showing.
 
 **Turn it on:** add `"notch"` to `heads`. No bar needed.
 
-**Reading it:** one glyph and label per session, such as `◆ bab  ◐ ire  ● mt`, in a
-black "ear" on the right of the notch, so the notch looks wider. The labels are the
+**Reading it:** one glyph and label per session, such as `◆ bab  ◐ 🦀  ● mt`, in a
+black "ear" on the right of the notch, so the notch looks wider. A label is the
+project's [emoji](#project-icons-and-emoji) if you've set one, else the
 [BUSY Bar head](#busy-bar-head)'s initials without the `-` padding (`a---` shows as
-`a`). With the `tokens`
-[plugin](#plugin) on (the default), today's token count (such as `23M`) shows in grey
-on a short ear on the left. It's a window above the menubar, not a status item, so it
+`a`). With the `tokens` [plugin](#plugin) on (the default), today's token count (such
+as `23M`) shows in grey on a short ear on the left. It's a window above the menubar, not a status item, so it
 sits right next to the notch. The black covers the notch too, a little wider and as
 deep as the menubar, so there's no seam where the two meet.
 
 | State | Looks like |
 | --- | --- |
 | needs input | `◆`, orange, blinking |
-| working | `◐`, green |
+| working | `◐`, green, turning (`◐ ◓ ◑ ◒`, a turn every 2 s) |
 | done | `●`, green |
 | idle | `○`, grey |
 
-Each state has its own glyph shape, so you can tell them apart without colour; on the
-bar, motion does that job. The colours are macOS system colours; the bar's palette is
+Each state has its own glyph shape, so you can tell them apart without colour, and
+working moves, as on the bar. An emoji label is in full colour, so the glyph beside it
+is what shows the state. The colours are macOS system colours; the bar's palette is
 tuned for its LEDs and too dark on screen.
 
 **Behaviour:**
@@ -320,6 +321,8 @@ show_idle = true
 labels = true               # false: glyphs only
 blink = true
 dim_alpha = 0.3
+spin = true                 # working glyphs turn
+spin_step_s = 0.5           # seconds per quarter turn
 
 [notch.colors]              # optional; any state left out keeps its system colour
 # needs_input = "#FFB000"
@@ -423,30 +426,36 @@ busy_retry_s = 5.0
 refresh_s = 60.0
 ```
 
-### Project icons
+### Project icons and emoji
 
-Give a project a small pixel icon instead of its 4-character label. Draw it with
-`#` (lit) and `.` (off), at most 18 wide and 8 tall.
+Give a project something more recognisable than its initials:
+
+- an **icon** for the [bar](#busy-bar-head): a small pixel mask drawn in place of its
+  4-character label, with `#` (lit) and `.` (off), at most 18 wide and 8 tall;
+- an **emoji** for the [notch](#notch-head), shown in place of its initials (`◐ 🦀`).
 
 The easiest way is to ask your agent: `agentbar install` adds an **`agentbar-icon`
 skill** that Claude Code and OpenCode both pick up. Ask for "an agentbar icon for this
-project" and the agent asks what it should show, draws it, shows you a preview, and
-saves it once you're happy.
+project" (or an emoji) and the agent asks what it should show, draws the icon or
+suggests emoji, shows you a preview, and saves it once you're happy.
 
 Or use the `agentbar icon` command yourself:
 
 ```sh
-agentbar icon preview icon.txt          # check a mask and see it on a tile (or pipe it in)
-agentbar icon set ~/src/my-app icon.txt # save it for that folder; restarts the daemon
-agentbar icon list                      # the icons you have
-agentbar icon remove ~/src/my-app       # back to the label
+agentbar icon preview icon.txt               # check a mask and see it on a tile (or pipe it in)
+agentbar icon set ~/src/my-app icon.txt      # save it for that folder; restarts the daemon
+agentbar icon set ~/src/my-app --emoji 🦀    # an emoji for the notch (keeps the icon)
+agentbar icon list                           # the icons and emoji you have
+agentbar icon remove ~/src/my-app            # both; --icon or --emoji for just one
 ```
 
 `set` and `remove` change only that folder's entry in the config, back the file up
-first, and refuse an edit that wouldn't load. The entry they write looks like this:
+first, and refuse an edit that wouldn't load. Setting one keeps the other. The entry
+they write looks like this:
 
 ```toml
 [projects."~/src/twack/busy-agent-bar"]
+emoji = "🦀"
 icon = """
 ....##....
 ..######..
@@ -457,9 +466,10 @@ icon = """
 """
 ```
 
-The icon applies to sessions started in that folder or any folder under it. If
-several entries match, the deepest folder wins. It's drawn in the session's state
-colour, like the label, so it still blinks amber when the session needs you.
+Both apply to sessions started in that folder or any folder under it. If several
+entries match, the deepest folder wins. The icon is drawn in the session's state
+colour, like the label, so it still blinks amber when the session needs you; the
+emoji keeps its own colours, and the glyph beside it shows the state.
 If you edit the config by hand, restart the daemon afterwards: `launchctl kickstart -k
 gui/$(id -u)/com.agentbar.daemon`.
 

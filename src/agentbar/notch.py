@@ -3,12 +3,13 @@ ears and its dropdown show, and the geometry of the black shape. notch_app.py dr
 it; keeping this pure keeps it testable on any platform, as layout.py is for the bar.
 
 The right ear shows one glyph and label per session. Each state has its own glyph shape
-as well as colour, so states are told apart without colour; on the bar, motion does
-that job. Needs input also blinks. The left ear shows the plugin's notch text when it
-has one (only the tokens built-in does: today's count, such as 5.8M). Clicking an ear
-opens a dropdown that lists every session with its state, age and folder, its
-subagents, the plugin area as text, today's tokens (by kind, in a submenu) and the
-bar's status.
+as well as colour, so states are told apart without colour. Needs input also blinks,
+and a working session's half-filled glyph turns (◐ ◓ ◑ ◒), as the bar's working tiles
+move. The label is the project's emoji, if one is set, else the bar's initials. The
+left ear shows the plugin's notch text when it has one (only the tokens built-in does:
+today's count, such as 5.8M). Clicking an ear opens a dropdown that lists every session
+with its state, age and folder, its subagents, the plugin area as text, today's tokens
+(by kind, in a submenu) and the bar's status.
 
 The shape covers the whole notch, a little wider and as deep as the menubar, with the
 ears on its sides, rather than starting at the notch's edge. The notch's real height is
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 
 from .config import Config, NotchConfig
 from .heads import Frame
-from .layout import initials
+from .layout import initials, project_value
 from .model import AgentState, Session
 from .usage import UsageSummary, compact
 
@@ -40,6 +41,9 @@ GLYPHS = {
     AgentState.DONE: "●",
     AgentState.IDLE: "○",
 }
+# A working glyph's quarter turns, clockwise from GLYPHS[WORKING]. All four are as wide
+# as the other glyphs in the menu bar font (12 pt), so the labels beside them stay put.
+SPIN = ("◐", "◓", "◑", "◒")
 STATE_WORDS = {
     AgentState.NEEDS_INPUT: "needs input",
     AgentState.WORKING: "working",
@@ -68,9 +72,12 @@ class TitleItem:
     state: AgentState  # the session's top state, as the bar's label
     label: str
     dim: bool = False  # the blink's off phase
+    turn: int = 0  # quarter turns of a working glyph
 
     @property
     def glyph(self) -> str:
+        if self.state is AgentState.WORKING:
+            return SPIN[self.turn % len(SPIN)]
         return GLYPHS[self.state]
 
 
@@ -127,10 +134,15 @@ class MenuLine:
     submenu: tuple[MenuLine | None, ...] = ()  # opens to the side; None is a separator
 
 
-def labels(sessions: list[Session], n: int) -> list[str]:
-    """The bar's initials without the "-" padding; duplicates get a digit: bab1, bab2."""
+def labels(sessions: list[Session], n: int, emojis: dict[str, str] | None = None) -> list[str]:
+    """The project's emoji where one is set, else the bar's initials without the "-"
+    padding. Duplicates get a digit: bab1, bab2 (and two sessions in one project, 🦀1, 🦀2)."""
     bases = []
     for s in sessions:
+        emoji = project_value(s, emojis or {})
+        if emoji is not None:
+            bases.append(emoji)
+            continue
         name = s.title or os.path.basename((s.cwd or "").rstrip("/")) or s.session_id
         bases.append(initials(name, n).rstrip("-") or "?")
     counts = Counter(bases)
@@ -170,6 +182,10 @@ def title_runs(items: tuple[TitleItem, ...] | list[TitleItem], overflow: int, la
     if overflow:
         runs.append(Run((sep if items else "") + f"+{overflow}", "more"))
     return tuple(runs)
+
+
+def spinning(sessions: list[Session], cfg: NotchConfig) -> bool:
+    return cfg.spin and any(s.top_state is AgentState.WORKING for s in shown(sessions, cfg)[0])
 
 
 def blinking(sessions: list[Session], cfg: NotchConfig) -> bool:
@@ -212,13 +228,15 @@ def bar_line(bar: dict | None) -> str | None:
 
 def snapshot(frame: Frame, cfg: NotchConfig, home: str | None = None) -> Snapshot:
     every = listed(frame.sessions)
-    names = dict(zip((s.session_id for s in every), labels(every, cfg.name_chars), strict=True))
+    names = dict(zip((s.session_id for s in every), labels(every, cfg.name_chars, cfg.emojis), strict=True))
     title_sessions, overflow = shown(frame.sessions, cfg)
+    turn = int(frame.mono / cfg.spin_step_s) if cfg.spin else 0  # on the daemon's one frame clock
     items = tuple(
         TitleItem(
             s.top_state,
             names[s.session_id],
             dim=cfg.blink and s.top_state is AgentState.NEEDS_INPUT and not frame.blink_on,
+            turn=turn if s.top_state is AgentState.WORKING else 0,  # only a turning glyph changes the snapshot
         )
         for s in title_sessions
     )
@@ -416,7 +434,9 @@ class NotchHead:
             self.publish(snap)
 
     def periods(self, sessions: list[Session]) -> list[float]:
-        return [self.timing.blink_period_s / 2] if blinking(sessions, self.cfg) else []
+        """Frames for the blink and the spin, only while something shown blinks or turns."""
+        out = [self.timing.blink_period_s / 2] if blinking(sessions, self.cfg) else []
+        return out + ([self.cfg.spin_step_s] if spinning(sessions, self.cfg) else [])
 
     def status(self) -> dict:
         shown = len(self._last.title.items) if self._last else 0
