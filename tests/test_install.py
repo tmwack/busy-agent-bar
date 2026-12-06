@@ -106,3 +106,62 @@ def test_install_puts_one_copy_of_the_skill_where_both_harnesses_find_it(tmp_pat
     assert (claude / "agentbar-icon").is_dir()
     assert cli.main(["uninstall", *args]) == 0
     assert not (claude / "agentbar-icon").exists()
+
+
+class FakeLaunchd:
+    """launchctl as seen right after a bootout: the service lingers for a few prints,
+    and a bootstrap while it does fails with error 5."""
+
+    def __init__(self, loaded=True, linger=3, bootstrap_failures=0):
+        self.loaded, self.linger, self.bootstrap_failures = loaded, linger, bootstrap_failures
+        self.calls = []
+
+    def __call__(self, *args):
+        import subprocess
+
+        self.calls.append(args[0])
+        code, err = 0, ""
+        if args[0] == "print":
+            if self.loaded and self.linger == 0 and "bootout" in self.calls:
+                self.loaded = False
+            if "bootout" in self.calls and self.linger:
+                self.linger -= 1
+            code = 0 if self.loaded else 113
+        elif args[0] == "bootout":
+            pass
+        elif args[0] == "bootstrap":
+            if self.loaded or self.bootstrap_failures:
+                self.bootstrap_failures = max(self.bootstrap_failures - 1, 0)
+                code, err = 5, "Bootstrap failed: 5: Input/output error"
+            else:
+                self.loaded = True
+        return subprocess.CompletedProcess(["launchctl", *args], code, "", err)
+
+
+def test_reload_waits_for_the_old_agent_to_unload(monkeypatch):
+    from agentbar import install
+
+    launchd = FakeLaunchd(loaded=True, linger=3)
+    monkeypatch.setattr(install, "_launchctl", launchd)
+    install.reload_agent(sleep=lambda s: None)
+    assert launchd.loaded
+    assert launchd.calls[:2] == ["print", "bootout"] and launchd.calls.count("bootstrap") == 1
+
+
+def test_reload_retries_a_bootstrap_that_fails_while_launchd_settles(monkeypatch):
+    from agentbar import install
+
+    launchd = FakeLaunchd(loaded=False, bootstrap_failures=2)
+    monkeypatch.setattr(install, "_launchctl", launchd)
+    install.reload_agent(sleep=lambda s: None)
+    assert launchd.loaded and launchd.calls.count("bootstrap") == 3 and "bootout" not in launchd.calls
+
+
+def test_reload_gives_up_with_launchds_message(monkeypatch):
+    from agentbar import install
+
+    launchd = FakeLaunchd(loaded=False, bootstrap_failures=99)
+    monkeypatch.setattr(install, "_launchctl", launchd)
+    with pytest.raises(SystemExit, match="5: Input/output error"):
+        install.reload_agent(sleep=lambda s: None)
+    assert launchd.calls.count("bootstrap") == install.BOOTSTRAP_TRIES

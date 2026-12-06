@@ -205,11 +205,38 @@ def install_agent() -> None:
         "StandardErrorPath": str(LOG_PATH),
     }
     LAUNCHD_PLIST.write_bytes(plistlib.dumps(plist))
+    reload_agent()
+
+
+UNLOAD_WAIT_S = 10.0  # how long to wait for the old agent to unload
+BOOTSTRAP_TRIES = 5
+
+
+def reload_agent(sleep=time.sleep, step_s: float = 0.2) -> None:
+    """Unload the agent if it's loaded, wait until it's gone, and load it from the plist.
+
+    `bootout` returns before launchd has finished removing the service, and a
+    `bootstrap` in that gap fails with "5: Input/output error" (seen installing 0.2.0
+    over a running daemon, 2026-12-06). So wait for `print` to stop finding it, and
+    retry the bootstrap a few times in case launchd is still settling.
+    """
     domain = f"gui/{os.getuid()}"
-    _launchctl("bootout", f"{domain}/{LAUNCHD_LABEL}")
-    result = _launchctl("bootstrap", domain, str(LAUNCHD_PLIST))
-    if result.returncode != 0:
-        raise SystemExit(f"launchctl bootstrap failed: {result.stderr.strip()}")
+    target = f"{domain}/{LAUNCHD_LABEL}"
+    if _launchctl("print", target).returncode == 0:
+        _launchctl("bootout", target)
+        waited = 0.0
+        while _launchctl("print", target).returncode == 0:
+            if waited >= UNLOAD_WAIT_S:
+                raise SystemExit(f"{LAUNCHD_LABEL} didn't unload within {UNLOAD_WAIT_S:g} s; try again")
+            sleep(step_s)
+            waited += step_s
+    for attempt in range(BOOTSTRAP_TRIES):
+        result = _launchctl("bootstrap", domain, str(LAUNCHD_PLIST))
+        if result.returncode == 0:
+            return
+        if attempt + 1 < BOOTSTRAP_TRIES:
+            sleep(0.5)
+    raise SystemExit(f"launchctl bootstrap failed: {result.stderr.strip()}")
 
 
 def restart_agent() -> bool:
