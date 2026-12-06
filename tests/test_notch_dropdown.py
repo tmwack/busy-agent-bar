@@ -350,3 +350,14 @@ def test_a_projects_emoji_replaces_its_initials():
     assert [i.label for i in snap.title.items] == ["🦀1", "🦀2", "ir"]
     assert [r.label for r in snap.sessions] == ["🦀1", "🦀2", "ir"]  # the dropdown too
     assert labels(sessions, 4) == ["bab", "s", "ir"]  # no emojis: each folder's initials, as before
+
+
+def test_an_emoji_in_the_sessions_name_comes_first():
+    emojis = {"/w/busy-agent-bar": "🦀"}
+    sessions = [
+        sess("a", cwd="/w/busy-agent-bar", title="🐝 agentbar"),  # its own emoji beats the folder's
+        sess("b", cwd="/w/busy-agent-bar", first_seen=1),  # the folder's
+        sess("c", cwd="/w/agentic-src", first_seen=2, title="📰 e-ink dashboard"),
+        sess("d", cwd="/w/agentic-src", first_seen=3, title="Payments refactor"),  # no emoji: initials
+    ]
+    assert labels(sessions, 4, emojis) == ["🐝", "🦀", "📰", "pr"]

@@ -37,9 +37,9 @@ Both can run at once. The core is harness-agnostic, so others can be added (see
 - **Subagents** each get a small square on their session's tile. It spins
   while the agent works, blinks amber when the agent needs you, and pulses
   once when the agent finishes.
-- **Readable labels:** the initials of the session name (Claude Code's
-  `claude --name` or `/rename`, or a name you give an OpenCode session), or of
-  the project folder.
+- **Readable labels:** the initials of the session's name, or of its project folder.
+  Start a name with an emoji (`📰 e-ink dashboard`) and the notch shows the emoji.
+  See [Session names](#session-names).
 - **Only sessions you're using:** a session appears after its first prompt.
   Claude Code's spare background processes stay off the bar.
 - **Steps aside for the BUSY timer** and comes back when it ends.
@@ -231,10 +231,10 @@ Working and done share green: working moves, done is still. Red is left out on
 purpose: the bar's own BUSY focus timer is red. See `AGENTS.md` for the reasons behind
 each colour.
 
-The label is the initials of the session's name, set with `claude --name` or
-`/rename` in Claude Code, or by renaming the session in OpenCode. Unnamed sessions
-use the project folder (cwd basename) instead. Words are split on `-`, `_`, spaces
-and case changes, and missing characters are filled with `-`:
+The label is the initials of the session's [name](#session-names), without a
+leading emoji, which the bar can't draw. Unnamed sessions use the project folder (cwd
+basename) instead. Words are split on `-`, `_`, spaces and case changes, and missing
+characters are filled with `-`:
 
 | Name | Label |
 | --- | --- |
@@ -275,12 +275,18 @@ the [config](#config). `agentbar screen` captures what the bar is showing.
 **Turn it on:** add `"notch"` to `heads`. No bar needed.
 
 **Reading it:** one glyph and label per session, such as `◆ bab  ◐ 🦀  ● mt`, in a
-black "ear" on the right of the notch, so the notch looks wider. A label is the
-project's [emoji](#project-icons-and-emoji) if you've set one, else the
-[BUSY Bar head](#busy-bar-head)'s initials without the `-` padding (`a---` shows as
-`a`). With the `tokens` [plugin](#plugin) on (the default), today's token count (such
-as `23M`) shows in grey on a short ear on the left. It's a window above the menubar, not a status item, so it
-sits right next to the notch. The black covers the notch too, a little wider and as
+black "ear" on the right of the notch, so the notch looks wider. A label is, in
+order:
+
+1. an emoji the session's [name](#session-names) starts with (`📰 e-ink dashboard`
+   shows `📰`);
+2. its project's [emoji](#project-icons-and-emoji);
+3. the [BUSY Bar head](#busy-bar-head)'s initials without the `-` padding (`a---`
+   shows as `a`).
+
+With the `tokens` [plugin](#plugin) on (the default), today's token count (such as
+`23M`) shows in grey on a short ear on the left. It's a window above the menubar, not
+a status item, so it sits right next to the notch. The black covers the notch too, a little wider and as
 deep as the menubar, so there's no seam where the two meet.
 
 | State | Looks like |
@@ -298,9 +304,10 @@ tuned for its LEDs and too dark on screen.
 **Behaviour:**
 
 - **It covers the menubar items under it.** `max_width` (110 pt) caps it. When the
-  glyphs with labels (`◐ bab  ◆ ire`) don't fit, it drops the labels (`◐ ◆ ●`). If even
-  those don't fit, the least active sessions go into a `+N`, after the ones with the
-  most active states. The token ear covers the end of an app's menus if they reach
+  glyphs with labels (`◐ bab  ◆ ire  ● 🧪`) don't fit, it drops the initials but keeps
+  any emoji (`◐  ◆  ● 🧪`), then drops those too (`◐ ◆ ●`). If even the glyphs don't
+  fit, the least active sessions go into a `+N`, after the ones with the most active
+  states. The token ear covers the end of an app's menus if they reach
   the notch.
 - **Click the ear** for the [dropdown](#the-dropdown). Clicks anywhere else go
   through to the menubar.
@@ -327,6 +334,25 @@ spin_step_s = 0.5           # seconds per quarter turn
 [notch.colors]              # optional; any state left out keeps its system colour
 # needs_input = "#FFB000"
 ```
+
+### Session names
+
+Name a session to label it on both heads: the bar shows the name's initials, and the
+notch shows them too, or an emoji if the name starts with one. A name like
+`📰 e-ink dashboard` shows `📰` on the notch and `eid-` on the bar. This is the way to
+tell apart several sessions started in the same folder; a
+[project emoji](#project-icons-and-emoji) covers every session in a folder instead.
+
+Naming works differently in the two harnesses:
+
+| | Claude Code | OpenCode |
+| --- | --- | --- |
+| Name a session | `claude --name "📰 e-ink"`, or `/rename` | **Ctrl+R** in the TUI (`session.rename`) |
+| Shows on the heads | at start with `--name`; after the next prompt with `/rename` | right away |
+| Titles it makes itself | none | every session gets an auto-title; agentbar ignores those and keeps the folder label |
+| After the daemon restarts | sent again with the next prompt | remembered by the daemon (`~/.local/state/agentbar/opencode-names.json`), and restored when the session is next heard from |
+| Clear a name | not picked up: the last name stays until the session ends | rename it to nothing: back to the folder label |
+| Missed | nothing: the name comes with every prompt | a rename made while the daemon wasn't running; a title given at creation (`opencode run --title`) |
 
 ### The dropdown
 
@@ -603,8 +629,9 @@ OpenCode titles every session automatically. Those titles don't label tiles, whi
 stay labelled by project folder, until you rename the session yourself; then your
 name labels it, as `/rename` does in Claude Code. The plugin learns when OpenCode
 starts an auto-title and the daemon skips the rename that follows; any other rename
-is yours. A title given when the session is created (`opencode run --title`) isn't
-picked up.
+is yours. Because OpenCode sends a rename only once, the daemon remembers your names
+across restarts (`names.py`). See [Session names](#session-names) for how this differs
+from Claude Code.
 
 Liveness: OpenCode sessions live in its background service, not in one process
 each, and closing the TUI doesn't end them. A tile goes when the session is deleted

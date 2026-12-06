@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from .config import Config, NotchConfig
 from .heads import Frame
-from .layout import initials, project_value
+from .layout import initials, name_emoji, project_value
 from .model import AgentState, Session
 from .usage import UsageSummary, compact
 
@@ -135,15 +135,17 @@ class MenuLine:
 
 
 def labels(sessions: list[Session], n: int, emojis: dict[str, str] | None = None) -> list[str]:
-    """The project's emoji where one is set, else the bar's initials without the "-"
-    padding. Duplicates get a digit: bab1, bab2 (and two sessions in one project, 🦀1, 🦀2)."""
+    """Each session's label: an emoji its name starts with ("📰 e-ink dashboard"), else
+    its project's emoji, else the bar's initials without the "-" padding. Duplicates get
+    a digit: bab1, bab2 (and two sessions in one project, 🦀1, 🦀2)."""
     bases = []
     for s in sessions:
-        emoji = project_value(s, emojis or {})
+        own, title = name_emoji(s.title)
+        emoji = own or project_value(s, emojis or {})
         if emoji is not None:
             bases.append(emoji)
             continue
-        name = s.title or os.path.basename((s.cwd or "").rstrip("/")) or s.session_id
+        name = title or os.path.basename((s.cwd or "").rstrip("/")) or s.session_id
         bases.append(initials(name, n).rstrip("-") or "?")
     counts = Counter(bases)
     seen: Counter[str] = Counter()
@@ -171,13 +173,16 @@ def shown(sessions: list[Session], cfg: NotchConfig) -> tuple[list[Session], int
     return sorted(chosen, key=lambda s: s.first_seen), len(pool) - cfg.max_sessions
 
 
-def title_runs(items: tuple[TitleItem, ...] | list[TitleItem], overflow: int, labels: bool = True) -> tuple[Run, ...]:
-    """The title as runs: "◆ bab  ◐ ire  +2" with labels, "◆ ◐ +2" without."""
+def title_runs(
+    items: tuple[TitleItem, ...] | list[TitleItem], overflow: int, labels: bool = True, emoji_only: bool = False
+) -> tuple[Run, ...]:
+    """The title as runs: "◆ bab  ◐ ire  +2" with labels, "◆ ◐ +2" without, and with
+    emoji_only just the emoji labels ("◆  ◐ 🦀"; initials are always ASCII, emoji never)."""
     sep = "  " if labels else " "
     runs: list[Run] = []
     for i, item in enumerate(items):
         runs.append(Run((sep if i else "") + item.glyph, "glyph", item.state, item.dim))
-        if labels:
+        if labels and not (emoji_only and item.label.isascii()):
             runs.append(Run(" " + item.label, "label"))
     if overflow:
         runs.append(Run((sep if items else "") + f"+{overflow}", "more"))
@@ -340,9 +345,10 @@ RADIUS = 10.0  # the shape's rounded bottom corners
 
 
 def fit(title: Title, labels: bool, max_text_width: float, measure: Callable[[tuple[Run, ...]], float]):
-    """Runs that fit max_text_width: every session with labels, else glyphs only, else
-    the least active sessions move into the "+N" one at a time. Empty when there is
-    nothing to show."""
+    """Runs that fit max_text_width: every session with labels; else only the emoji
+    labels (an emoji says more than initials, so it's the last label to go); else
+    glyphs only; else the least active sessions move into the "+N" one at a time.
+    Empty when there is nothing to show."""
     items, overflow = list(title.items), title.overflow
     if not items and not overflow:
         return ()
@@ -350,6 +356,11 @@ def fit(title: Title, labels: bool, max_text_width: float, measure: Callable[[tu
         runs = title_runs(items, overflow, labels=True)
         if measure(runs) <= max_text_width:
             return runs
+        mixed = any(i.label.isascii() for i in items) and any(not i.label.isascii() for i in items)
+        if mixed:
+            runs = title_runs(items, overflow, labels=True, emoji_only=True)
+            if measure(runs) <= max_text_width:
+                return runs
     while True:
         runs = title_runs(items, overflow, labels=False)
         if not items or measure(runs) <= max_text_width:

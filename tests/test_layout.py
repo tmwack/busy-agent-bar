@@ -302,3 +302,34 @@ def test_tiles_with_icons_keep_their_other_elements_valid():
     out = render([with_agents(s("a", "/w/agentbar", AgentState.WORKING), AgentState.WORKING)], cfg)
     others = [e for e in out.values() if e["type"] != "xpmbitmap"]
     DisplayElements.model_validate({"application_name": "agentbar", "elements": others})
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("📰 e-ink dashboard", ("📰", "e-ink dashboard")),
+        ("👩‍💻 pairing", ("👩‍💻", "pairing")),
+        ("🇺🇸 travel", ("🇺🇸", "travel")),
+        ("📰", ("📰", None)),
+        ("  🐝   agentbar  ", ("🐝", "agentbar")),
+        ("C++ parser", (None, "C++ parser")),
+        ("-- notes", (None, "-- notes")),
+        ("café ideas", (None, "café ideas")),  # letters, so not an emoji
+        ("", (None, None)),
+        (None, (None, None)),
+    ],
+)
+def test_name_emoji(title, expected):
+    from agentbar.layout import name_emoji
+
+    assert name_emoji(title) == expected
+
+
+def test_bar_labels_skip_a_leading_emoji_and_fall_back_to_the_folder():
+    from agentbar.layout import labels
+
+    def named(title, cwd):
+        return Session("opencode", title or cwd, first_seen=0, last_event=0, cwd=cwd, title=title)
+
+    assert labels([named("📰 e-ink dashboard", "/w/agentic-src")], 4) == ["eid-"]
+    assert labels([named("📰", "/w/agentic-src")], 4) == ["as--"]  # nothing but the emoji: the folder

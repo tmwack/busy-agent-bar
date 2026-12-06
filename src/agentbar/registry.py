@@ -171,5 +171,8 @@ class Registry:
                 changed = True
         return changed
 
+    def get(self, source: str, session_id: str) -> Session | None:
+        return self._sessions.get((source, session_id))
+
     def sessions(self) -> list[Session]:
         return sorted(self._sessions.values(), key=lambda s: s.first_seen)

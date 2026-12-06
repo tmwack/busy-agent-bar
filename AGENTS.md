@@ -34,6 +34,21 @@ notes.
   auto-title starts, tells the daemon (`session.title.generating`), and the
   registry ignores the rename that follows. The mark lives in the daemon, not
   the plugin, because several plugin instances may forward the events.
+- **Session emoji and remembered OpenCode names** (Tyler, 2026-12-06): an
+  emoji at the start of a session's name (`📰 e-ink dashboard`) labels it on
+  the notch, ahead of the project's emoji and the initials; the bar skips it
+  (`layout.name_emoji`) and falls back to the folder when the name is only an
+  emoji. Only a first word with no letters or digits and something beyond
+  ASCII counts. This covers several sessions started in one folder, which a
+  folder emoji can't tell apart (both of Tyler's sessions ran in
+  `~/src/agentic-src`). No `agentbar` command to set one: naming the session
+  is the one place. Because OpenCode sends a rename once, and doesn't record
+  whether a title is its own, the daemon remembers names you give OpenCode
+  sessions (`names.py`, `opencode-names.json` in the state dir), restores one
+  the first time it hears from that session, forgets it when the session is
+  deleted, archived or renamed to nothing, or after 30 days. Claude Code needs
+  none of this: its hook sends the name with every prompt. The README's
+  "Session names" table lists the differences.
 - **Where it runs:** a Python daemon on the same Mac as the harnesses, drawing
   through the bar's local HTTP API. Not an on-device JS app (that runtime is
   still WIP). Not a bsbctl plugin (bsbctl is Go-only).
@@ -201,8 +216,11 @@ notes.
     session. It covers the end of an app's menus if they reach the notch, so
     it stays short. A future plugin may give a notch text too.
   - `max_width` (110 pt right of the notch) caps it, because the ear covers
-    menubar items. Fitting order: glyphs with labels, then glyphs only, then the
-    least active (newest among equals) sessions move into `+N`.
+    menubar items. Fitting order: glyphs with labels, then glyphs with only the
+    emoji labels (an emoji says more than initials; added 2026-12-06, when three
+    sessions dropped a live `🧪` label), then glyphs only, then the least active
+    (newest among equals) sessions move into `+N`. Initials are always ASCII and
+    emoji never are, which is how `fit` tells them apart.
   - Nothing to show (no session, no notch text) or no notched display:
     hidden (no pill). It re-locates on `NSApplicationDidChangeScreenParametersNotification`.
   - Fullscreen: shown, since the strip beside the notch is black there anyway.
@@ -238,6 +256,7 @@ OpenCode events ─> agentbar.ts plugin ───┘                            
 | `src/agentbar/registry.py` | Applies events; ignores out-of-order state events; decays DONE→IDLE; drops sessions whose PID died (TTL if no PID is known). Events with an `agent_id` change that agent only, never the session's state. A `renamed` event sets the title unless a `title_pending` event (OpenCode's auto-title) came less than `AUTO_TITLE_WINDOW_S` (5 min) before it. |
 | `src/agentbar/layout.py` | Pure function: sessions → draw-element dicts. `initials()` builds labels. Each element's `z_index` is its id. Element ids are `100*(slot+1)` plus an offset: `+0` bar, `+1` label, `+2`/`+3` end caps and `+4` bouncing segment while working, `+5` project icon (instead of the `+1` label), `+10`… agent squares, `+20`… each working agent's bright pixel. |
 | `src/agentbar/sink.py` | `BusyBarSink`: sends only changed elements; on 409 clears its tiles and retries every `busy_retry_s`. `LogSink` is used for `--dry-run`. |
+| `src/agentbar/names.py` | `RememberedNames`: names you gave OpenCode sessions, in `opencode-names.json` in the state dir, so a restarted daemon restores them (`Daemon._opencode_name`). Saved after a rename the registry kept (never an auto-title), forgotten on END, on a cleared name, or after `MAX_AGE_S` (30 days). |
 | `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Each tick builds one `Frame` and shows it on every head (`asyncio.gather`), then sleeps until the earliest animation period any head asks for. Full redraw every `refresh_s`. `run(install_signals=False)` when AppKit owns the main thread. Drops messages whose `event_id` it saw lately (`RecentIds`): OpenCode may load the plugin in several locations. `_update_usage()` counts today's tokens into `self.usage`; the tokens built-in calls it, and `_count_tokens` does when only the notch head needs them, so they never count twice. Each head has a `HeadRunner`: the loop offers it the frame and moves on; the head shows frames one at a time, newest first, so a slow head (the bar's HTTP draws, up to its 2 s timeout) can't freeze another's animation (seen live 2026-12-06: the notch held one frame 2.35 s), and a head that raises is logged, not fatal. |
 | `src/agentbar/heads.py` | `Frame` (sessions, wall clock, blink and shimmer phase, plugin drawing and status, the bar's status, demo flag), the `Head` protocol, and `BusyBarHead` (`layout.render` + plugin elements → sink; asks for blink, shimmer and pulse frames). |
 | `src/agentbar/notch.py` | Pure, no AppKit. The snapshot: `Frame` → immutable `Snapshot` (title items, session rows with subagents, plugin line, bar line, usage), `title_runs()` (the title as glyph / label / `+N` runs, with or without labels), `menu_lines()` for the dropdown (ages computed when it opens) and `usage_line()` for the `Tokens today` line and its submenu (`MenuLine.submenu`). The geometry: `fit()` (runs that fit `max_width`, given a measure function), `ear_frame()` (the window's frame from the notch's geometry and both ears' text widths), `text_x()` / `left_text_x()`, `left_text()`, the shape constants. `NotchHead` publishes a snapshot only when it changes and asks for blink frames only; its status adds the display it's on. `SPIN` holds the working glyph's quarter turns; `TitleItem.turn` picks one. |
@@ -495,11 +514,13 @@ picked up.
 - **`led_notification_color`** for NEEDS_INPUT.
 - **More adapters:** Codex, others.
 - **Notch width with emoji:** three sessions with labels (`◑ 🦀  ◆ ir  ● 📊`,
-  107 pt) overflow the default 88 pt of text room (`max_width` 110), so the
-  labels, emoji included, drop to glyphs only. Raise `[notch] max_width` to
-  about 130 to keep them, or fit emoji before dropping labels.
+  107 pt) overflow the default 88 pt of text room (`max_width` 110). The
+  initials drop first and the emoji stay; with several emoji sessions those
+  drop too. Raise `[notch] max_width` to about 130 to keep every label.
 - **OpenCode tokens while the daemon is down** are lost. Seeding the day's
   total from the OpenCode API on start would fix it.
+- **OpenCode renames while the daemon is down** are missed; the remembered
+  name stays until the next rename.
 - **OpenCode session lifetime** relies on `session_ttl_s` for sessions that
   are never deleted or archived; a session left alone shows as IDLE until
   then.
