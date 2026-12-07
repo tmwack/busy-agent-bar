@@ -129,3 +129,27 @@ def test_subagent_activity_marks_session_active():
     r.apply(st(AgentState.IDLE, 1))
     r.apply(ag(AgentState.WORKING, 2))
     assert r.sessions()[0].active
+
+
+def test_clearing_removes_only_quiet_sessions_with_nothing_going_on():
+    from agentbar.model import Agent
+    from agentbar.registry import Registry, inactive
+
+    r = Registry(done_decay_s=3600, session_ttl_s=7200, is_alive=lambda pid: True)
+
+    def state(sid, s, ts):
+        r.apply(AgentEvent("opencode", sid, EventKind.STATE, ts, state=s, cwd=f"/w/{sid}"))
+
+    state("done-old", AgentState.DONE, 0)
+    state("idle-old", AgentState.IDLE, 0)
+    state("done-new", AgentState.DONE, 200)  # quiet for less than 5 minutes
+    state("working-old", AgentState.WORKING, 0)  # a long tool call
+    state("asking-old", AgentState.NEEDS_INPUT, 0)  # waiting for you
+    state("agent-old", AgentState.DONE, 0)
+    r.get("opencode", "agent-old").agents["a1"] = Agent("a1", first_seen=0)  # its subagent still works
+    assert not inactive(r.get("opencode", "agent-old"), 400, 300)
+    gone = r.clear_inactive(now=400, after_s=300)
+    assert sorted(s.session_id for s in gone) == ["done-old", "idle-old"]
+    assert sorted(s.session_id for s in r.sessions()) == ["agent-old", "asking-old", "done-new", "working-old"]
+    state("done-old", AgentState.WORKING, 401)  # used again: back
+    assert r.get("opencode", "done-old").state is AgentState.WORKING

@@ -79,6 +79,7 @@ class TimingConfig:
     agent_pulse_s: float = 1.0  # a finished agent's square: bright for half, dim for half, then gone
     busy_retry_s: float = 5.0  # retry interval while yielding / bar unreachable
     refresh_s: float = 60.0  # periodic full redraw to self-heal
+    inactive_after_s: float = 300.0  # `agentbar clear` / the notch's "Clear" item: done or idle this long
 
 
 BUILTIN_PLUGINS = ("clock", "tokens")

@@ -61,6 +61,7 @@ KIND_LABELS = (
     ("input", "Fresh input"),
     ("other", "Not broken down"),
 )
+CLEAR_ACTION = "clearInactive:"  # the dropdown's "Clear N inactive sessions" item
 CACHE_NOTE = "Cache reads are the conversation so far, re-read on every turn"
 # Shown when some tokens came without a breakdown: from an OpenCode plugin installed
 # before it, until `agentbar install` refreshes the plugin (that day's earlier tokens stay).
@@ -115,6 +116,7 @@ class Snapshot:
     plugin_notch: str | None = None  # the plugin's short text for the notch's left ear
     usage: UsageSummary | None = None  # today's tokens by kind; None until counted
     warnings: tuple[str, ...] = ()  # things to fix, shown first in the dropdown's footer
+    clearable: int = 0  # inactive sessions the "Clear" item would remove
 
 
 @dataclass(frozen=True)
@@ -133,6 +135,7 @@ class MenuLine:
     state: AgentState | None = None  # draws the state's glyph, coloured, before the text
     indent: int = 0
     submenu: tuple[MenuLine | None, ...] = ()  # opens to the side; None is a separator
+    action: str | None = None  # clickable: the AppKit selector notch_app's menu target answers
 
 
 def labels(sessions: list[Session], n: int, emojis: dict[str, str] | None = None) -> list[str]:
@@ -275,6 +278,7 @@ def snapshot(frame: Frame, cfg: NotchConfig, home: str | None = None) -> Snapsho
         frame.plugin_notch,
         frame.usage,
         frame.warnings,
+        frame.clearable,
     )
 
 
@@ -337,6 +341,9 @@ def menu_lines(snap: Snapshot, now: float) -> list[MenuLine | None]:
         footer.append(usage_line(snap.usage))
     if snap.bar:
         footer.append(MenuLine(snap.bar))
+    if snap.clearable:
+        n = snap.clearable
+        footer.append(MenuLine(f"Clear {n} inactive session{'s' if n > 1 else ''}", action=CLEAR_ACTION))
     return [*lines, None, *footer] if footer else lines
 
 

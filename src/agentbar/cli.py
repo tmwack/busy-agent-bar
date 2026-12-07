@@ -138,6 +138,26 @@ def _demo(args: argparse.Namespace) -> int:
     return 1
 
 
+def _clear(_: argparse.Namespace) -> int:
+    reply = _ask("clear")
+    if reply is None:
+        return 1
+    cleared = reply.get("cleared", [])
+    if not cleared:
+        minutes = round(float(reply.get("after_s", 300)) / 60, 1)
+        print(
+            f"nothing to clear: no done or idle session has been quiet for {minutes:g} min ([timing] inactive_after_s)"
+        )
+        return 0
+    print(f"cleared {len(cleared)} inactive session{'s' if len(cleared) > 1 else ''}; each comes back when it's used:")
+    for s in cleared:
+        where = s.get("cwd") or "-"
+        if s.get("title"):
+            where = f'"{s["title"]}" {where}'
+        print(f"  {where}  ({s['source']} {s['session_id'][:8]})")
+    return 0
+
+
 def _status(_: argparse.Namespace) -> int:
     status = _ask("status")
     if status is None:
@@ -295,6 +315,9 @@ def main(argv: list[str] | None = None) -> int:
     run.set_defaults(fn=_run)
 
     sub.add_parser("status", help="show sessions tracked by the daemon").set_defaults(fn=_status)
+    sub.add_parser(
+        "clear", help="remove done or idle sessions quiet for 5 minutes from the bar and notch"
+    ).set_defaults(fn=_clear)
 
     screen = sub.add_parser("screen", help="capture the bar's front display through the daemon")
     screen.add_argument("--frames", type=int, default=1, help="number of captures")

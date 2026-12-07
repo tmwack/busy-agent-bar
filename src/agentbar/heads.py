@@ -26,6 +26,7 @@ class Frame:
     usage: UsageSummary | None = None  # today's tokens by kind, for the dropdown; None until counted
     mono: float = 0.0  # the monotonic frame clock, for a head's animations on periods of its own
     warnings: tuple[str, ...] = ()  # things to fix, such as a stale OpenCode plugin (install.stale_parts)
+    clearable: int = 0  # shown sessions `agentbar clear` would remove (registry.inactive)
 
 
 class Head(Protocol):

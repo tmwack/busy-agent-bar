@@ -125,13 +125,16 @@ def glyph_image(state: AgentState, colors: dict[AgentState, str]):
     return NSImage.imageWithSize_flipped_drawingHandler_(text.size(), False, draw)
 
 
-def fill_menu(menu, snap: Snapshot, colors: dict[AgentState, str]) -> None:
-    """The dropdown for snap, with ages as of now."""
+def fill_menu(menu, snap: Snapshot, colors: dict[AgentState, str], target=None) -> None:
+    """The dropdown for snap, with ages as of now. target answers the clickable lines'
+    actions (MenuLine.action); without one they show as plain text."""
     menu.removeAllItems()
-    add_lines(menu, menu_lines(snap, time.time()), colors)
+    add_lines(menu, menu_lines(snap, time.time()), colors, target)
 
 
-def add_lines(menu, lines: list[MenuLine | None] | tuple[MenuLine | None, ...], colors: dict[AgentState, str]) -> None:
+def add_lines(
+    menu, lines: list[MenuLine | None] | tuple[MenuLine | None, ...], colors: dict[AgentState, str], target=None
+) -> None:
     """Menu items for lines; a line with a submenu gets one, built the same way."""
     for line in lines:
         if line is None:
@@ -142,6 +145,9 @@ def add_lines(menu, lines: list[MenuLine | None] | tuple[MenuLine | None, ...], 
             item.setImage_(glyph_image(line.state, colors))
         item.setIndentationLevel_(line.indent)
         item.setEnabled_(True)  # no action: shown as normal text, clicking does nothing
+        if line.action and target is not None:
+            item.setTarget_(target)
+            item.setAction_(line.action)
         if line.submenu:
             submenu = NSMenu.alloc().initWithTitle_(line.text)
             submenu.setAutoenablesItems_(False)
@@ -197,6 +203,20 @@ class _EarView(NSView):
         self.app.open_menu(self)
 
 
+class _MenuTarget(NSObject):
+    """Answers the dropdown's clickable items (MenuLine.action), on the main thread."""
+
+    def initWithApp_(self, app):
+        self = objc.super(_MenuTarget, self).init()
+        if self is None:
+            return None
+        self.app = app
+        return self
+
+    def clearInactive_(self, _sender) -> None:
+        self.app.clear_inactive()
+
+
 class _ScreenObserver(NSObject):
     def initWithApp_(self, app):
         self = objc.super(_ScreenObserver, self).init()
@@ -220,6 +240,8 @@ class NotchApp:
         self._panel = None
         self._view = None
         self._observer = None
+        self._target = _MenuTarget.alloc().initWithApp_(self)  # kept here: a menu item's target is weak
+        self.on_clear = None  # set by run(): clears inactive sessions on the daemon's loop
 
     def publish(self, snap: Snapshot) -> None:
         """Any thread."""
@@ -343,11 +365,16 @@ class NotchApp:
         except Exception:
             log.exception("notch drawing failed")
 
+    def clear_inactive(self) -> None:
+        """The dropdown's "Clear N inactive sessions" item."""
+        if self.on_clear is not None:
+            self.on_clear()
+
     def open_menu(self, view) -> None:
         try:
             menu = NSMenu.alloc().init()
             menu.setAutoenablesItems_(False)
-            fill_menu(menu, self._snapshot, self.cfg.colors)
+            fill_menu(menu, self._snapshot, self.cfg.colors, self._target)
             x = notch.text_x(self._notch, self._panel.frame().origin.x) if self._notch else 0
             menu.popUpMenuPositioningItem_atLocation_inView_(None, NSMakePoint(x, 0), view)
         except Exception:
@@ -384,6 +411,7 @@ def run(daemon, ui: NotchApp) -> None:
         NSActivityUserInitiatedAllowingIdleSystemSleep, "agentbar animates session state"
     )
     loop = asyncio.new_event_loop()
+    ui.on_clear = lambda: loop.call_soon_threadsafe(daemon.clear_inactive)
     failure: list[BaseException] = []
 
     def serve() -> None:

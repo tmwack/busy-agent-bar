@@ -21,7 +21,7 @@ from .config import Config
 from .heads import Frame, Head
 from .model import EventKind
 from .paths import socket_path
-from .registry import Registry
+from .registry import Registry, inactive
 
 log = logging.getLogger(__name__)
 
@@ -353,6 +353,11 @@ class Daemon:
                 writer.write(json.dumps(self.status()).encode() + b"\n")
                 await writer.drain()
                 return
+            if msg.get("type") == "clear":
+                reply = {"cleared": self.clear_inactive(), "after_s": self.cfg.timing.inactive_after_s}
+                writer.write(json.dumps(reply).encode() + b"\n")
+                await writer.drain()
+                return
             if msg.get("type") == "demo":
                 await self._run_demo(msg, reader, writer)
                 return
@@ -385,6 +390,18 @@ class Daemon:
             log.debug("dropped message: %s", exc)
         finally:
             writer.close()
+
+    def clear_inactive(self) -> list[dict]:
+        """Remove sessions with nothing going on for [timing] inactive_after_s (`agentbar
+        clear`, and the notch's "Clear" item, through the daemon's loop)."""
+        gone = self.registry.clear_inactive(time.time(), self.cfg.timing.inactive_after_s)
+        if gone:
+            self._wake.set()
+        return [{"source": s.source, "session_id": s.session_id, "cwd": s.cwd, "title": s.title} for s in gone]
+
+    def _clearable(self, now: float) -> int:
+        after = self.cfg.timing.inactive_after_s
+        return sum(1 for s in self.registry.sessions() if s.active and inactive(s, now, after))
 
     def _check_installed(self) -> None:
         """Warn when the OpenCode plugin or the skill was installed by another agentbar
@@ -474,6 +491,7 @@ class Daemon:
                 usage=self.usage,
                 mono=mono,
                 warnings=self.warnings,
+                clearable=0 if self._demo is not None else self._clearable(now),
             )
             for runner in runners:
                 runner.offer(frame)
