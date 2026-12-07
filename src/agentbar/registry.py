@@ -26,6 +26,13 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def inactive(s: Session, now: float, after_s: float) -> bool:
+    """Nothing going on and nothing waiting on you: done or idle (subagents included), with
+    no event for after_s. A working or needs-input session never counts: one waiting for
+    your answer can sit quiet for a long time."""
+    return s.top_state in (AgentState.DONE, AgentState.IDLE) and now - s.last_event >= after_s
+
+
 class Registry:
     def __init__(
         self,
@@ -170,6 +177,14 @@ class Registry:
                 s.state_since = now
                 changed = True
         return changed
+
+    def clear_inactive(self, now: float, after_s: float) -> list[Session]:
+        """Forget the inactive sessions. A cleared session comes back with its next event."""
+        gone = [s for s in self._sessions.values() if inactive(s, now, after_s)]
+        for s in gone:
+            del self._sessions[(s.source, s.session_id)]
+            log.info("session %s cleared (inactive)", s.session_id)
+        return gone
 
     def get(self, source: str, session_id: str) -> Session | None:
         return self._sessions.get((source, session_id))

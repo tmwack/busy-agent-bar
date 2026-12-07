@@ -327,3 +327,22 @@ def test_the_daemon_reports_stale_installed_parts_and_logs_them_once(monkeypatch
     found.clear()  # agentbar install ran
     d._check_installed()
     assert d.status()["warnings"] == []
+
+
+def test_clear_request_removes_inactive_sessions_and_the_notch_counts_them():
+    notch = FakeHead("notch")
+    d = Daemon(Config(), [notch])
+    old = time.time() - 600
+    d.registry.apply(AgentEvent("opencode", "quiet", EventKind.STATE, old, state=AgentState.DONE, cwd="/w/q"))
+    d.registry.apply(AgentEvent("opencode", "busy", EventKind.STATE, old, state=AgentState.WORKING, cwd="/w/b"))
+    render_once(d)
+    assert notch.frames[-1].clearable == 1
+
+    async def clear():
+        writer = Writer()
+        await d._handle(Reader(b'{"type": "clear"}\n'), writer)
+        return json.loads(writer.data)
+
+    reply = asyncio.run(clear())
+    assert [s["session_id"] for s in reply["cleared"]] == ["quiet"] and reply["after_s"] == 300
+    assert [s.session_id for s in d.registry.sessions()] == ["busy"]

@@ -49,6 +49,17 @@ notes.
   deleted, archived or renamed to nothing, or after 30 days. Claude Code needs
   none of this: its hook sends the name with every prompt. The README's
   "Session names" table lists the differences.
+- **Clearing inactive sessions** (Tyler, 2026-12-06): `agentbar clear` and a
+  "Clear N inactive sessions" item at the end of the notch's dropdown (only when
+  N > 0) remove sessions that are done or idle (`top_state`, so a working
+  subagent keeps one) with no event for `[timing] inactive_after_s` (300 s;
+  Tyler asked for "not touched in the last 5 minutes"). Working and needs-input
+  sessions are never cleared: one waiting for an answer can sit quiet for long.
+  It only forgets them in the registry (`registry.clear_inactive`), so a cleared
+  session comes back with its next event; remembered OpenCode names come back
+  with it. The dropdown item's click reaches the daemon through
+  `loop.call_soon_threadsafe`; its `_MenuTarget` is kept on `NotchApp` because a
+  menu item's target is weak.
 - **Where it runs:** a Python daemon on the same Mac as the harnesses, drawing
   through the bar's local HTTP API. Not an on-device JS app (that runtime is
   still WIP). Not a bsbctl plugin (bsbctl is Go-only).
@@ -538,6 +549,7 @@ uv tool install --editable .     # install
 agentbar install                 # Claude hooks and/or OpenCode plugin (those found) + launchd agent
                                  #   --harness claude|opencode to choose; --no-agent = integrations only
 agentbar status                  # tracked sessions, bar reachability
+agentbar clear                   # forget done/idle sessions quiet for 5 min (they come back when used)
 agentbar screen --frames 4       # capture the bar's front display through the daemon
 agentbar demo                    # scripted demo; --scene states|agents, --loop
 agentbar run --dry-run -v        # foreground, no bar (stop the agent or set AGENTBAR_SOCKET)

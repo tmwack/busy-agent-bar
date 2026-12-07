@@ -33,3 +33,16 @@ def test_the_daemon_reports_its_version():
 
     status = Daemon(Config(), [Head()]).status()
     assert status["version"] == agentbar.__version__ and "source" in status
+
+
+def test_clear_command_says_what_it_cleared(monkeypatch, capsys):
+    from agentbar import cli
+
+    monkeypatch.setattr(cli, "_ask", lambda kind: {"cleared": [], "after_s": 300})
+    assert cli.main(["clear"]) == 0
+    assert "nothing to clear" in capsys.readouterr().out
+    cleared = [{"source": "opencode", "session_id": "ses_abcdef123", "cwd": "/w/p", "title": "🐝 agentbar"}]
+    monkeypatch.setattr(cli, "_ask", lambda kind: {"cleared": cleared, "after_s": 300})
+    assert cli.main(["clear"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("cleared 1 inactive session;") and '"🐝 agentbar" /w/p  (opencode ses_abcd)' in out

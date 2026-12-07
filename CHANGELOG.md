@@ -10,6 +10,16 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-06
+
+### Added
+
+- Clear inactive sessions from the bar and the notch: `agentbar clear`, or "Clear N
+  inactive sessions" at the end of the notch's dropdown (shown only when there is
+  something to clear). Inactive means done or idle, with no working subagent, and no
+  event for 5 minutes (`[timing] inactive_after_s`). Working and needs-input sessions
+  are never cleared. A cleared session comes back the next time it does anything.
+
 ## [0.2.4] - 2026-12-06
 
 ### Added
@@ -107,7 +117,8 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.1...v0.2.2

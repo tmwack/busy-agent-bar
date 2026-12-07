@@ -367,6 +367,18 @@ Naming works differently in the two harnesses:
 | Clear a name | not picked up: the last name stays until the session ends | rename it to nothing: back to the folder label |
 | Missed | nothing: the name comes with every prompt | a rename made while the daemon wasn't running; a title given at creation (`opencode run --title`) |
 
+### Clearing inactive sessions
+
+Sessions you've finished with stay on the bar and the notch until they time out (done
+turns idle after an hour). To clear them now, run `agentbar clear`, or click **Clear N
+inactive sessions** at the end of the notch's dropdown. It removes sessions that are
+done or idle, with no working subagent, and have been quiet for 5 minutes
+(`[timing] inactive_after_s = 300`). Working sessions and ones waiting for you stay. A
+cleared session comes back the next time it does anything.
+
+To never show idle sessions at all, set `show_idle = false` under `[layout]` (the bar)
+and `[notch]`.
+
 ### The dropdown
 
 Click the [notch](#notch-head)'s ear for a dropdown: each session's label, state, how long it has been in it, its folder (and

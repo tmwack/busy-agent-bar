@@ -387,3 +387,26 @@ def test_warnings_come_first_in_the_dropdowns_footer():
     snap = snapshot(frame([], warnings=(warning,), bar={"blocked": False, "reachable": True}), NotchConfig())
     lines = menu_lines(snap, 0)
     assert lines[-2:] == [MenuLine(f"⚠ T{warning[1:]}"), MenuLine("BUSY Bar: ok")]
+
+
+def test_the_clear_item_shows_only_when_something_is_clearable():
+    assert all(not (line and line.action) for line in menu_lines(snapshot(frame([]), NotchConfig()), 0))
+    lines = menu_lines(snapshot(frame([], clearable=2), NotchConfig()), 0)
+    assert lines[-1] == MenuLine("Clear 2 inactive sessions", action=notch.CLEAR_ACTION)
+    assert menu_lines(snapshot(frame([], clearable=1), NotchConfig()), 0)[-1].text == "Clear 1 inactive session"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
+def test_appkit_clear_item_calls_back():
+    AppKit = pytest.importorskip("AppKit")
+    from agentbar.notch_app import NotchApp, fill_menu
+
+    app = NotchApp(NotchConfig())
+    cleared = []
+    app.on_clear = lambda: cleared.append(1)
+    menu = AppKit.NSMenu.alloc().init()
+    fill_menu(menu, snapshot(frame([], clearable=1), NotchConfig()), {}, app._target)
+    item = menu.itemAtIndex_(menu.numberOfItems() - 1)
+    assert str(item.title()) == "Clear 1 inactive session" and item.target() is app._target
+    menu.performActionForItemAtIndex_(menu.numberOfItems() - 1)  # as a click does
+    assert cleared == [1]
