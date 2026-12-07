@@ -10,6 +10,17 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-06
+
+### Added
+
+- A warning when the installed OpenCode plugin or `agentbar-icon` skill is from another
+  agentbar version: they're copies, so updating agentbar doesn't update them. It shows
+  in `agentbar status`, the daemon's log and the notch's dropdown, and says to run
+  `agentbar install`. `agentbar install` now stamps each copy with its version; copies
+  installed by 0.2.3 or earlier have none, so they're reported once, until the next
+  `agentbar install`.
+
 ## [0.2.3] - 2026-12-06
 
 ### Fixed
@@ -96,7 +107,8 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.0...v0.2.1

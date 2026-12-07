@@ -309,3 +309,21 @@ def test_claude_code_names_arent_remembered():
     payload = {"session_id": "c1", "hook_event_name": "UserPromptSubmit", "session_title": "📰 notes", "cwd": "/w"}
     handle(d, {"v": 1, "type": "event", "source": "claude-code", "ts": time.time(), "payload": payload})
     assert d.registry.sessions()[0].title == "📰 notes" and d.names.get("c1") is None
+
+
+def test_the_daemon_reports_stale_installed_parts_and_logs_them_once(monkeypatch, caplog):
+    from agentbar import install
+
+    found = ["the OpenCode plugin is from agentbar 0.2.3, agentbar is 0.2.4: run agentbar install"]
+    monkeypatch.setattr(install, "stale_parts", lambda: list(found))
+    d = Daemon(Config(), [FakeHead("notch")])
+    with caplog.at_level("WARNING"):
+        d._check_installed()
+        d._check_installed()  # unchanged: not logged again
+    assert d.status()["warnings"] == found
+    assert [r.getMessage() for r in caplog.records] == found
+    render_once(d)
+    assert d.heads[0].frames[-1].warnings == tuple(found)
+    found.clear()  # agentbar install ran
+    d._check_installed()
+    assert d.status()["warnings"] == []

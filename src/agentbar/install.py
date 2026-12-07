@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ import sys
 import time
 from importlib import resources
 from pathlib import Path
+
+from . import __version__
 
 MARKER = "agentbar-hook"
 CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
@@ -130,6 +133,45 @@ def opencode_plugin_source() -> str:
     return resources.files("agentbar").joinpath("opencode_plugin.ts").read_text()
 
 
+def stamp(text: str, marker: str, version: str = __version__) -> str:
+    """The copied file's marker comment, with the agentbar version that installed it:
+    "agentbar-opencode-plugin: installed by" -> "agentbar-opencode-plugin 0.2.4: installed by"."""
+    return text.replace(f"{marker}:", f"{marker} {version}:", 1)
+
+
+def stamped_version(text: str, marker: str) -> str | None:
+    """The version in a copied file's marker, or None if it has none (installed before 0.2.4)."""
+    match = re.search(rf"{re.escape(marker)}(?: (\S+))?:", text)
+    return match.group(1) if match else None
+
+
+def stale_parts(
+    version: str = __version__,
+    plugins_dir: Path = OPENCODE_PLUGINS,
+    skill_roots: tuple[Path, ...] = (CLAUDE_SKILLS, OPENCODE_SKILLS),
+) -> list[str]:
+    """Warnings for installed copies from another agentbar version: the OpenCode plugin
+    and the skills are copies, so updating agentbar doesn't update them;
+    `agentbar install` does. Parts that aren't installed are left out."""
+    found = []
+    plugin = plugins_dir / OPENCODE_PLUGIN_FILE
+    if plugin.is_file():
+        text = plugin.read_text(errors="replace")
+        if OPENCODE_MARKER in text:
+            found.append(("the OpenCode plugin", stamped_version(text, OPENCODE_MARKER)))
+    for root in skill_roots:
+        for name in SKILLS:
+            entry = root / name / "SKILL.md"
+            if _ours(root / name):
+                found.append((f"the {name} skill", stamped_version(entry.read_text(errors="replace"), SKILL_MARKER)))
+    return [
+        f"{what} is from {f'agentbar {was}' if was else 'an older agentbar'}, agentbar is {version}: "
+        "run agentbar install"
+        for what, was in found
+        if was != version
+    ]
+
+
 def install_opencode_plugin(plugins_dir: Path = OPENCODE_PLUGINS) -> Path:
     """Write the plugin into OpenCode's global plugins directory (replacing an older
     copy of ours). OpenCode picks it up without a restart."""
@@ -138,7 +180,7 @@ def install_opencode_plugin(plugins_dir: Path = OPENCODE_PLUGINS) -> Path:
         raise SystemExit(f"{target} exists and isn't agentbar's plugin; move it away first")
     plugins_dir.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(opencode_plugin_source())
+    tmp.write_text(stamp(opencode_plugin_source(), OPENCODE_MARKER))
     os.replace(tmp, target)
     return target
 
@@ -170,7 +212,9 @@ def install_skills(root: Path) -> list[Path]:
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
         for item in source.iterdir():
-            if item.is_file():
+            if item.name == "SKILL.md":
+                (tmp / item.name).write_text(stamp(item.read_text(), SKILL_MARKER))
+            elif item.is_file():
                 (tmp / item.name).write_bytes(item.read_bytes())
         shutil.rmtree(target, ignore_errors=True)
         tmp.rename(target)

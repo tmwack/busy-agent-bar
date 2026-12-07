@@ -15,7 +15,7 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, adapters, demo, layout, names, plugin, usage, version
+from . import __version__, adapters, demo, install, layout, names, plugin, usage, version
 from .adapters import opencode
 from .config import Config
 from .heads import Frame, Head
@@ -115,6 +115,7 @@ class Daemon:
         self._claude_tokens: usage.TokenCounter | None = None  # made on first use: it reads ~/.claude
         self._recent = RecentIds()
         self.source: str | None = None  # the checkout an editable install runs from, as it was at start
+        self.warnings: tuple[str, ...] = ()  # install.stale_parts, checked at start and each refresh_s
         self.names = names.RememberedNames()  # OpenCode session names you set, across restarts
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
@@ -140,6 +141,7 @@ class Daemon:
         for head in self.heads:
             await head.reset()
         self.source = version.source_version()
+        self._check_installed()
         log.info("%s", version.describe(__version__, self.source))
         log.info("listening on %s; showing on %s", path, ", ".join(h.name for h in self.heads))
         plugin_task = asyncio.ensure_future(self._run_plugin())
@@ -319,6 +321,7 @@ class Daemon:
         return {
             "version": __version__,
             "source": self.source,
+            "warnings": list(self.warnings),
             "demo": self._demo is not None,
             "plugin": self.plugin_status,
             "heads": {h.name: h.status() for h in self.heads},
@@ -383,6 +386,20 @@ class Daemon:
         finally:
             writer.close()
 
+    def _check_installed(self) -> None:
+        """Warn when the OpenCode plugin or the skill was installed by another agentbar
+        version: they're copies, so only `agentbar install` updates them."""
+        try:
+            found = tuple(install.stale_parts())
+        except OSError as exc:
+            log.debug("couldn't check the installed plugin and skill: %s", exc)
+            return
+        if found != self.warnings:
+            for warning in found:
+                log.warning("%s", warning)
+            self.warnings = found
+            self._wake.set()
+
     def _opencode_name(self, ev, known: bool) -> bool:
         """Keep the names you give OpenCode sessions across daemon restarts (names.py):
         save the name the registry kept after a rename (OpenCode's own auto-titles never
@@ -436,6 +453,7 @@ class Daemon:
             sessions = (self._demo if self._demo is not None else self.registry).sessions()
             mono = time.monotonic()
             if mono >= next_refresh:
+                self._check_installed()
                 for head in self.heads:
                     head.invalidate()
                 next_refresh = mono + timing.refresh_s
@@ -455,6 +473,7 @@ class Daemon:
                 plugin_notch=self._plugin_notch,
                 usage=self.usage,
                 mono=mono,
+                warnings=self.warnings,
             )
             for runner in runners:
                 runner.offer(frame)

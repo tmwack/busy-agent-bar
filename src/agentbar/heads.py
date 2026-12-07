@@ -25,6 +25,7 @@ class Frame:
     plugin_notch: str | None = None  # the plugin's short text for the notch's left ear, if it has one
     usage: UsageSummary | None = None  # today's tokens by kind, for the dropdown; None until counted
     mono: float = 0.0  # the monotonic frame clock, for a head's animations on periods of its own
+    warnings: tuple[str, ...] = ()  # things to fix, such as a stale OpenCode plugin (install.stale_parts)
 
 
 class Head(Protocol):

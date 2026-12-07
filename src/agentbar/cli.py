@@ -146,6 +146,8 @@ def _status(_: argparse.Namespace) -> int:
         status.get("version"), status.get("source"), __version__, version.source_version()
     ):
         print(line)
+    for warning in install.stale_parts():  # checked here too, so it shows without a daemon restart
+        print(f"⚠ {warning}")
     heads = status.get("heads", {})
     if bar := heads.get("busybar"):
         print(f"bar: {'unreachable' if not bar['reachable'] else 'yielding to BUSY' if bar['blocked'] else 'ok'}")

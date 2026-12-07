@@ -152,7 +152,8 @@ agentbar status                  # the first line shows the version the daemon r
 ```
 
 The OpenCode plugin and the skill are copies, so re-run `agentbar install` after every
-update. If `agentbar status` says *this command is newer than the daemon*, the daemon
+update; until you do, `agentbar status` and the notch's dropdown warn that they're from
+an older version. If `agentbar status` says *this command is newer than the daemon*, the daemon
 is still running the old code: `launchctl kickstart -k gui/$(id -u)/com.agentbar.daemon`
 restarts it.
 
