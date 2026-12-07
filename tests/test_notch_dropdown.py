@@ -380,3 +380,10 @@ def test_the_default_notch_fits_three_labelled_sessions():
             lambda r: runs_string(r, {}, 0.3).size().width,
         )
         assert [r.text.strip() for r in runs if r.role == "label"] == list(names), names
+
+
+def test_warnings_come_first_in_the_dropdowns_footer():
+    warning = "the OpenCode plugin is from agentbar 0.2.3, agentbar is 0.2.4: run agentbar install"
+    snap = snapshot(frame([], warnings=(warning,), bar={"blocked": False, "reachable": True}), NotchConfig())
+    lines = menu_lines(snap, 0)
+    assert lines[-2:] == [MenuLine(f"⚠ T{warning[1:]}"), MenuLine("BUSY Bar: ok")]

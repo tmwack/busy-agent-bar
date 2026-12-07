@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from agentbar import install
 from agentbar.install import (
     CLAUDE_EVENTS,
     OPENCODE_MARKER,
@@ -41,7 +42,7 @@ def test_opencode_plugin_install_is_idempotent_and_removable(tmp_path):
     target = install_opencode_plugin(plugins)
     assert target == plugins / OPENCODE_PLUGIN_FILE
     assert install_opencode_plugin(plugins) == target
-    assert target.read_text() == opencode_plugin_source()
+    assert target.read_text() == install.stamp(opencode_plugin_source(), OPENCODE_MARKER)
     assert OPENCODE_MARKER in target.read_text()
     assert sorted(p.name for p in plugins.iterdir()) == [OPENCODE_PLUGIN_FILE]
     assert uninstall_opencode_plugin(plugins) == target
@@ -165,3 +166,35 @@ def test_reload_gives_up_with_launchds_message(monkeypatch):
     with pytest.raises(SystemExit, match="5: Input/output error"):
         install.reload_agent(sleep=lambda s: None)
     assert launchd.calls.count("bootstrap") == install.BOOTSTRAP_TRIES
+
+
+def test_installed_copies_are_stamped_with_the_version(tmp_path):
+    from agentbar import __version__
+
+    plugin = install.install_opencode_plugin(tmp_path / "plugins")
+    assert install.stamped_version(plugin.read_text(), install.OPENCODE_MARKER) == __version__
+    (skill,) = install.install_skills(tmp_path / "skills")
+    assert install.stamped_version((skill / "SKILL.md").read_text(), install.SKILL_MARKER) == __version__
+    assert install._ours(skill)  # the stamp keeps the marker the installer looks for
+    assert install.stamped_version("// agentbar-opencode-plugin: installed by", install.OPENCODE_MARKER) is None
+
+
+def test_stale_parts_warns_about_copies_from_another_version(tmp_path):
+    plugins, claude, opencode = tmp_path / "plugins", tmp_path / "claude", tmp_path / "opencode"
+    roots = (claude, opencode)
+    assert install.stale_parts("0.2.4", plugins, roots) == []  # nothing installed: nothing to warn about
+    install.install_opencode_plugin(plugins)
+    install.install_skills(claude)
+    plugin = plugins / install.OPENCODE_PLUGIN_FILE
+    plugin.write_text(install.stamp(install.opencode_plugin_source(), install.OPENCODE_MARKER, "0.2.3"))
+    skill = claude / "agentbar-icon" / "SKILL.md"
+    skill.write_text("<!-- agentbar-skill: installed by agentbar install -->\n")  # as 0.2.3 wrote it: no stamp
+    assert install.stale_parts("0.2.4", plugins, roots) == [
+        "the OpenCode plugin is from agentbar 0.2.3, agentbar is 0.2.4: run agentbar install",
+        "the agentbar-icon skill is from an older agentbar, agentbar is 0.2.4: run agentbar install",
+    ]
+    install.install_opencode_plugin(plugins)
+    install.install_skills(claude)
+    from agentbar import __version__
+
+    assert install.stale_parts(__version__, plugins, roots) == []  # agentbar install fixes it

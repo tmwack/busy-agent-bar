@@ -584,8 +584,13 @@ Settled with Tyler, 2026-12-06:
   reports it (`version`, and `source`: `git describe` of an editable install's
   checkout as it was at start) in `agentbar status`, which warns when the command is
   newer code than the daemon (`version.status_lines`).
-- Not yet: CI, and a warning when the installed OpenCode plugin or skill is older
-  than the package.
+- **Stale copies** (Tyler, 2026-12-06, from 0.2.4): `agentbar install` stamps the
+  OpenCode plugin and the skill with its version, in their marker comments
+  (`agentbar-opencode-plugin 0.2.4:`). `install.stale_parts()` lists installed copies
+  with another version, or none (from 0.2.3 or earlier); `agentbar status`, the
+  daemon's log (at start and each `refresh_s`, when the list changes) and the notch's
+  dropdown show them, with "run agentbar install".
+- Not yet: CI.
 
 ## Working conventions
 

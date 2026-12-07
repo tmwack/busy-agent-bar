@@ -114,6 +114,7 @@ class Snapshot:
     demo: bool = False
     plugin_notch: str | None = None  # the plugin's short text for the notch's left ear
     usage: UsageSummary | None = None  # today's tokens by kind; None until counted
+    warnings: tuple[str, ...] = ()  # things to fix, shown first in the dropdown's footer
 
 
 @dataclass(frozen=True)
@@ -273,6 +274,7 @@ def snapshot(frame: Frame, cfg: NotchConfig, home: str | None = None) -> Snapsho
         frame.demo,
         frame.plugin_notch,
         frame.usage,
+        frame.warnings,
     )
 
 
@@ -326,7 +328,7 @@ def menu_lines(snap: Snapshot, now: float) -> list[MenuLine | None]:
         text = f"{s.label}   {STATE_WORDS[s.state]} {age(now - s.since)}   {s.where}   ({s.source})"
         lines.append(MenuLine(text, s.top_state))
         lines += [MenuLine(f"{a.name}   {STATE_WORDS[a.state]}", a.state, indent=1) for a in s.agents]
-    footer = []
+    footer = [MenuLine(f"⚠ {w[0].upper()}{w[1:]}") for w in snap.warnings]
     if snap.plugin_error:
         footer.append(MenuLine(f"⚠ Plugin failed: {snap.plugin_error}"))
     elif snap.plugin:
