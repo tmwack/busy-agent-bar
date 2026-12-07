@@ -13,14 +13,17 @@ def at(day, hour=12):
     return local.astimezone().isoformat().replace("+00:00", "Z")
 
 
-def assistant(message_id, day=TODAY, inp=10, out=5, cache_write=100, cache_read=1000):
+def assistant(message_id, day=TODAY, inp=10, out=5, cache_write=100, cache_read=1000, entrypoint=None):
     usage = {
         "input_tokens": inp,
         "output_tokens": out,
         "cache_creation_input_tokens": cache_write,
         "cache_read_input_tokens": cache_read,
     }
-    return json.dumps({"type": "assistant", "timestamp": at(day), "message": {"id": message_id, "usage": usage}})
+    entry = {"type": "assistant", "timestamp": at(day), "message": {"id": message_id, "usage": usage}}
+    if entrypoint:
+        entry["entrypoint"] = entrypoint
+    return json.dumps(entry)
 
 
 def touch(path, day=TODAY):
@@ -194,3 +197,11 @@ def test_compact_lives_in_usage_too():
     from agentbar import plugin
 
     assert compact(50_279_775) == "50M" and plugin.compact is compact
+
+
+def test_transcripts_written_for_opencode_arent_counted_twice(tmp_path):
+    # OpenCode drives Claude models through Claude Code's engine, which writes these;
+    # the OpenCode plugin counts the same steps.
+    write(tmp_path / "-w" / "s.jsonl", assistant("m1", entrypoint="opencode"), assistant("m2", entrypoint="cli"))
+    write(tmp_path / "-w" / "t.jsonl", assistant("m3"))  # older transcripts have no entrypoint
+    assert counter(tmp_path).update() == 2 * 1115
