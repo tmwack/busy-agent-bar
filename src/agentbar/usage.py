@@ -29,6 +29,11 @@ from pathlib import Path
 from .paths import state_dir
 
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
+# Transcripts Claude Code writes for another harness that drives it. OpenCode runs
+# Claude models through Claude Code's engine, which writes transcripts here marked
+# entrypoint "opencode"; the agentbar OpenCode plugin already counts those steps, so
+# counting the transcripts too doubled the total (195M became 392M on 2026-12-06).
+COUNTED_ELSEWHERE = frozenset({"opencode"})
 # Claude Code usage field -> kind. Thinking is already part of output_tokens.
 CLAUDE_FIELDS = {
     "input_tokens": "input",
@@ -144,6 +149,8 @@ class TokenCounter:
             return
         message = entry.get("message")
         if entry.get("type") != "assistant" or not isinstance(message, dict):
+            return
+        if entry.get("entrypoint") in COUNTED_ELSEWHERE:
             return
         usage, message_id = message.get("usage"), message.get("id")
         if not isinstance(usage, dict) or not message_id or message_id in self._seen:

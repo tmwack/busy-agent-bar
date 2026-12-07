@@ -10,6 +10,15 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-06
+
+### Fixed
+
+- Today's token count no longer counts OpenCode's Claude usage twice. OpenCode runs
+  Claude models through Claude Code's engine, which writes Claude Code transcripts too
+  (marked `entrypoint: "opencode"`); the OpenCode plugin already counts those steps.
+  The total had roughly doubled (392M shown, 195M used).
+
 ## [0.2.2] - 2026-12-06
 
 ### Changed
@@ -87,7 +96,8 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/tmwack/busy-agent-bar/compare/v0.1.0...v0.2.0
