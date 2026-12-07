@@ -197,6 +197,12 @@ def _status(_: argparse.Namespace) -> int:
     return 0
 
 
+def _update(args: argparse.Namespace) -> int:
+    from . import update
+
+    return update.main(args.check, args.wanted)
+
+
 def _install(args: argparse.Namespace) -> int:
     harnesses = args.harness or install.detect_harnesses()
     if not harnesses:
@@ -318,6 +324,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "clear", help="remove done or idle sessions quiet for 5 minutes from the bar and notch"
     ).set_defaults(fn=_clear)
+
+    up = sub.add_parser("update", help="install the newest release, then refresh the plugin, skill and daemon")
+    up.add_argument("--check", action="store_true", help="only say whether there's a newer release, with its notes")
+    up.add_argument("--version", dest="wanted", metavar="X.Y.Z", help="install this release (also to go back)")
+    up.set_defaults(fn=lambda args: _update(args))
 
     screen = sub.add_parser("screen", help="capture the bar's front display through the daemon")
     screen.add_argument("--frames", type=int, default=1, help="number of captures")

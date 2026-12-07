@@ -142,17 +142,21 @@ scripted show of every state, without needing a real session.
 
 ### Updating
 
-Read the [changelog](CHANGELOG.md) for anything under **Breaking**, then install the
-new release over the old one:
-
 ```sh
-uv tool install --reinstall https://github.com/tmwack/busy-agent-bar/releases/download/v0.3.0/agentbar-0.3.0-py3-none-any.whl
-agentbar install                 # refreshes the OpenCode plugin and skill, restarts the daemon
-agentbar status                  # the first line shows the version the daemon runs
+agentbar update --check          # is there a newer release? shows its notes
+agentbar update                  # install it, then refresh the plugin, skill and daemon
+agentbar update --version 0.2.5  # install a particular release (also to go back)
 ```
 
-The OpenCode plugin and the skill are copies, so re-run `agentbar install` after every
-update; until you do, `agentbar status` and the notch's dropdown warn that they're from
+`update` shows the notes of every release it brings in, and warns if any has
+**Breaking** changes. It installs the new wheel with `uv`, then runs the new `agentbar
+install`, so the Claude Code hooks, the OpenCode plugin, the skill and the daemon all
+move to the new version. (From 0.2.5 or older, which have no `update`, install the wheel
+by hand once: `uv tool install --reinstall <the release's wheel URL>`, then `agentbar
+install`.)
+
+The OpenCode plugin and the skill are copies, so if you install a wheel by hand, re-run
+`agentbar install` afterwards; until you do, `agentbar status` and the notch's dropdown warn that they're from
 an older version. If `agentbar status` says *this command is newer than the daemon*, the daemon
 is still running the old code: `launchctl kickstart -k gui/$(id -u)/com.agentbar.daemon`
 restarts it.

@@ -61,8 +61,14 @@ notes.
   `loop.call_soon_threadsafe`; its `_MenuTarget` is kept on `NotchApp` because a
   menu item's target is weak.
 - **Where it runs:** a Python daemon on the same Mac as the harnesses, drawing
-  through the bar's local HTTP API. Not an on-device JS app (that runtime is
-  still WIP). Not a bsbctl plugin (bsbctl is Go-only).
+  through the bar's local HTTP API. Not a bsbctl plugin (bsbctl is Go-only).
+  Not an on-device JS app: that runtime was WIP when this was decided
+  (2026-11-13), and has since shipped (firmware 1.3.1, 2026-11-03: JerryScript,
+  128-512 KB, HTTP/1.0 fetch, no WebSockets, native buttons and wheel). An app
+  still couldn't replace the daemon, because only the Mac sees the agents'
+  events; it could only take over drawing and buttons, polling the daemon. Not
+  worth a second codebase unless the bar's `/api/status/ws` stream doesn't
+  carry button presses (untested as of 2026-12-07).
 - **Layout:** a region of side-by-side session tiles on the front display.
   The columns to its left (16 px by default) are the plugin area.
 - **Plugin area:** one plugin at a time. Built-ins are picked with
@@ -270,6 +276,7 @@ OpenCode events ─> agentbar.ts plugin ───┘                            
 | `src/agentbar/sink.py` | `BusyBarSink`: sends only changed elements; on 409 clears its tiles and retries every `busy_retry_s`. `LogSink` is used for `--dry-run`. |
 | `src/agentbar/version.py` | `source_version()`: `git describe --tags --dirty --always` of the checkout an editable install runs from (None for a wheel install, or a venv inside some other repo); `describe()`; `status_lines()` for `agentbar status`, including the warning when the daemon runs older code. |
 | `scripts/release.py` | Cuts a release (see Releasing). Stdlib only; runs `git`, `uv` and `gh` through one `run` function, which the tests replace. |
+| `src/agentbar/update.py` | `agentbar update`: reads the releases from the GitHub API (no sign-in), shows the notes of each newer one (and warns on a Breaking section), runs `uv tool install --reinstall <wheel>`, then the *new* `agentbar install` (this process holds the old code). Refuses an editable install. Checked 2026-12-07 that `uv` can replace the tool environment the command runs from. |
 | `src/agentbar/names.py` | `RememberedNames`: names you gave OpenCode sessions, in `opencode-names.json` in the state dir, so a restarted daemon restores them (`Daemon._opencode_name`). Saved after a rename the registry kept (never an auto-title), forgotten on END, on a cleared name, or after `MAX_AGE_S` (30 days). |
 | `src/agentbar/daemon.py` | asyncio Unix-socket server and render loop (1 Hz; 2 Hz while blinking; also wakes on each shimmer frame). Each tick builds one `Frame` and shows it on every head (`asyncio.gather`), then sleeps until the earliest animation period any head asks for. Full redraw every `refresh_s`. `run(install_signals=False)` when AppKit owns the main thread. Drops messages whose `event_id` it saw lately (`RecentIds`): OpenCode may load the plugin in several locations. `_update_usage()` counts today's tokens into `self.usage`; the tokens built-in calls it, and `_count_tokens` does when only the notch head needs them, so they never count twice. Each head has a `HeadRunner`: the loop offers it the frame and moves on; the head shows frames one at a time, newest first, so a slow head (the bar's HTTP draws, up to its 2 s timeout) can't freeze another's animation (seen live 2026-12-06: the notch held one frame 2.35 s), and a head that raises is logged, not fatal. |
 | `src/agentbar/heads.py` | `Frame` (sessions, wall clock, blink and shimmer phase, plugin drawing and status, the bar's status, demo flag), the `Head` protocol, and `BusyBarHead` (`layout.render` + plugin elements → sink; asks for blink, shimmer and pulse frames). |
@@ -550,6 +557,7 @@ agentbar install                 # Claude hooks and/or OpenCode plugin (those fo
                                  #   --harness claude|opencode to choose; --no-agent = integrations only
 agentbar status                  # tracked sessions, bar reachability
 agentbar clear                   # forget done/idle sessions quiet for 5 min (they come back when used)
+agentbar update                  # newest release + agentbar install; --check, --version X.Y.Z
 agentbar screen --frames 4       # capture the bar's front display through the daemon
 agentbar demo                    # scripted demo; --scene states|agents, --loop
 agentbar run --dry-run -v        # foreground, no bar (stop the agent or set AGENTBAR_SOCKET)
@@ -588,8 +596,8 @@ Settled with Tyler, 2026-12-06:
   builds the wheel and checks its name says `X.Y.Z` before pushing anything (and
   deletes the tag if not), pushes the tag, and runs `gh release create` with the
   wheel and the changelog section as notes.
-- **Daily install:** the release wheel (`uv tool install <release wheel URL>`, then
-  `agentbar install`), not the editable clone, so checking out a branch doesn't
+- **Daily install:** the release wheel (`agentbar update` from 0.2.6; before that
+  `uv tool install <release wheel URL>`, then `agentbar install`), not the editable clone, so checking out a branch doesn't
   change what the daemon runs. Installing from `git+…@vX.Y.Z` also gets the right
   version (checked 2026-12-06), but the wheel needs no build.
 - **What's running:** `agentbar --version`; the daemon logs its version at start and

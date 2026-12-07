@@ -10,6 +10,16 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-07
+
+### Added
+
+- `agentbar update`: installs the newest release from GitHub, after showing the notes of
+  every release it brings in (and a warning if any has breaking changes), then runs the
+  new `agentbar install` so the OpenCode plugin, the skill and the daemon update too.
+  `--check` only reports; `--version X.Y.Z` installs that release (also to go back).
+  An editable clone is refused: it updates with `git pull`.
+
 ## [0.2.5] - 2026-12-06
 
 ### Added
@@ -117,7 +127,8 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.2...v0.2.3
