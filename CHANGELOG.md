@@ -10,7 +10,7 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
-## [0.2.7] - 2026-12-07
+## [0.2.7] - 2026-12-08
 
 ### Fixed
 
