@@ -128,3 +128,18 @@ def test_a_stale_auto_title_mark_does_not_swallow_your_rename():
     assert s.title == "Mine" and s.auto_title_until is None
     assert r.apply(ev("session.renamed", ts=400, title=""))  # cleared: back to the folder
     assert s.title is None
+
+
+def test_a_moved_session_takes_its_new_folders_icon():
+    from agentbar.config import LayoutConfig
+    from agentbar.layout import icon_for
+
+    r = Registry(done_decay_s=3600, session_ttl_s=7200)
+    r.apply(ev("session.execution.started", ts=1, cwd="/Users/me"))
+    moved = ev("session.moved", ts=2, cwd="/Users/me/src/delivery")
+    assert moved.kind is EventKind.TOUCH and moved.cwd == "/Users/me/src/delivery"
+    assert r.apply(moved)  # visible change: the folder, so the label and icon
+    (s,) = r.sessions()
+    assert s.cwd == "/Users/me/src/delivery" and s.state is AgentState.WORKING  # state untouched
+    cfg = LayoutConfig(icons={"/Users/me/src/delivery": ("#",)})
+    assert icon_for(s, cfg) == ("#",)

@@ -20,6 +20,7 @@ State mapping:
   session.deleted / session.archived         -> session removed (subagent: square ends)
   session.title.generating (plugin's own)    -> OpenCode is auto-titling; its next rename is ignored
   session.renamed                            -> the title, unless it's that auto-title
+  session.moved                              -> no change of state; carries the new folder
   anything else                              -> no change
 
 Events from a grandchild session keep the mapping, applied to the subagent square they

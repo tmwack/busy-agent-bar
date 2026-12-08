@@ -10,6 +10,16 @@ Every PR adds a line under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-07
+
+### Fixed
+
+- Moving an OpenCode session to another folder now moves its tile there too, with that
+  folder's label and icon. The OpenCode plugin kept the folder it first saw for as long
+  as OpenCode ran (`docs/bugs/opencode-session-move.md`); it now follows
+  `session.moved`. Run `agentbar update` (or `agentbar install`) so OpenCode gets the
+  new plugin.
+
 ## [0.2.6] - 2026-12-07
 
 ### Added
@@ -127,7 +137,8 @@ Every PR adds a line under **Unreleased**.
 - First version: Claude Code hooks, a daemon, and a tile per session on the BUSY Bar's
   front display.
 
-[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/tmwack/busy-agent-bar/compare/v0.2.3...v0.2.4
