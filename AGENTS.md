@@ -340,6 +340,7 @@ session directly under the root (OpenCode subagents are child sessions), and
 | `session.deleted`, `session.archived` | session removed; a subagent's square ends |
 | `session.title.generating` (sent by the plugin's `title` hook) | the next rename within 5 minutes is OpenCode's auto-title: ignored |
 | `session.renamed` | the session's title (and label), unless it's that auto-title; subagents' renames ignored |
+| `session.moved` | no state change; carries the new folder (`location` + `subpath`), which replaces the plugin's cached one, so the label and icon follow the move (missed before 0.2.7) |
 | `session.step.ended`, `session.compaction.ended` (and `failed`) | also a `usage` message with the step's tokens |
 
 Events from a grandchild keep the mapping and apply to the square they roll up

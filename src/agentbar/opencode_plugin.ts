@@ -26,6 +26,7 @@ const EVENT_TYPES = [
   "session.deleted",
   "session.archived",
   "session.renamed",
+  "session.moved",
   "session.execution.started",
   "session.execution.succeeded",
   "session.execution.failed",
@@ -159,6 +160,15 @@ export default {
           cwd: cwdOf(data.location, data.subpath) ?? cwdOf(event.location, undefined),
           agent: data.agent,
         })
+      }
+      if (type === "session.moved") {
+        // Its folder changed: the cached one would otherwise label it (and pick its icon)
+        // for as long as this plugin runs. Without a usable location, forget the entry so
+        // the next lookup asks OpenCode.
+        const known = sessions.get(sessionID)
+        const cwd = cwdOf(data.location, data.subpath)
+        if (known && cwd) remember(sessions, sessionID, { ...known, cwd })
+        else sessions.delete(sessionID)
       }
       if (type === "session.tool.input.started" && typeof data.id === "string") {
         remember(toolNames, data.id, data.name)
