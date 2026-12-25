@@ -1,0 +1,25 @@
+schema: spec-driven
+
+# How OpenSpec fits this project is in AGENTS.md (Decisions, "OpenSpec", and
+# Working conventions). These are the rules for its own steps.
+
+rules:
+  tasks:
+    - >-
+      A baseline change writes down behaviour that already exists, for a
+      capability with no spec yet, and changes no code. Its tasks check each
+      requirement against the code and its tests, and cut the AGENTS.md text
+      it copied (the Decisions entries; for an adapter, its state mapping
+      table and the rules in the notes under it) down to the why, the dates
+      and who decided, with a pointer to the new spec
+      (`openspec/specs/<capability>`).
+
+operations:
+  archive:
+    guidance:
+      - >-
+        After archiving a change that isn't a baseline, add a dated one-line
+        why under its capability's Decisions entry in AGENTS.md, pointing to
+        the archived folder:
+        `- YYYY-MM-DD, <change>: <why> (openspec/changes/archive/<folder>)`.
+        If the capability has no entry yet, add one that points to its spec.

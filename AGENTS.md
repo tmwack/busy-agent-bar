@@ -256,6 +256,20 @@ notes.
     main thread; the daemon's asyncio loop runs on a worker thread, and
     snapshots cross over with `AppHelper.callAfter`. No Quit item: launchd's
     KeepAlive would restart the daemon.
+- **OpenSpec** (Tyler, 2026-12-25): `openspec/` (the `spec-driven` schema) is for
+  planning a change before coding it, and this project is where Tyler tries
+  OpenSpec out. It isn't meant to become a complete rulebook, so specs grow only
+  where a change was planned. A change can only modify or remove requirements
+  already in a spec, so the first change in an area with no spec starts with a
+  *baseline*: its own change, no code, that writes down what exists and checks
+  each rule against the code and tests. A baseline can also be written on its
+  own, to fill in areas. Once an area has a spec, its rules live only there and
+  its entry here keeps the why, the dates and who decided, plus a pointer and a
+  dated line for each later change: rules in one place for the same reader. The
+  README keeps its own account, written for users. The state mapping tables
+  below move into the adapters' specs at their baselines. Still open, to settle
+  at the first baseline: what a baseline does when the code and this file
+  disagree, and how areas split into specs.
 
 ## Architecture
 
@@ -567,6 +581,7 @@ agentbar uninstall               # both harnesses unless --harness is given
 agentbar icon preview|set|list|remove   # project icons; see the agentbar-icon skill
 agentbar --version               # and the daemon's, in agentbar status
 uv run scripts/release.py X.Y.Z  # cut a release (see Releasing); --dry-run for the checks
+openspec list --specs            # areas with a spec; openspec show <id> --type spec reads one
 uv run pytest
 uv run ruff format               # format
 uv run ruff check                # lint (--fix to autofix)
@@ -631,3 +646,10 @@ Settled with Tyler, 2026-12-06:
   rebasing onto `main`, never by merging `main` in.
 - Tyler authenticates git with SSH. Use `git@github.com:owner/repo.git` URLs
   in instructions and docs, not HTTPS.
+- OpenSpec: plan work as an OpenSpec change when you want to think it through
+  first; any other PR can stay plain. A PR that would change a requirement in
+  `openspec/specs/` has to be a change; never edit a spec's requirements by
+  hand. Before changing an area's behaviour, check `openspec list --specs`:
+  where the area has a spec, its rules are there, and its Decisions entry here
+  holds only the why. Rules for OpenSpec's own steps (baselines, the Decisions
+  line at archive) are in `openspec/config.yaml`.
